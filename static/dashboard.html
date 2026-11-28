@@ -3,264 +3,511 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IT Helpdesk Dashboard</title>
+<title>IT Helpdesk</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --fg:#1b1f24; --mute:#667085; --line:#e4e7ec; --acc:#2457d6;
-          --ok:#1a7f4b; --warn:#b54708; --bad:#b42318; --info:#175cd3; }
+  :root { --bg:#f5f6f8; --card:#fff; --fg:#1b1f24; --mute:#5b6676; --line:#e1e5ea; --acc:#2457d6; --acc-fg:#fff;
+          --ok:#1a7f4b; --warn:#b54708; --bad:#b42318; --info:#175cd3;
+          --ok-bg:#e8f6ee; --warn-bg:#fdf1e3; --bad-bg:#fdecea; --info-bg:#e8f0fe; --mute-bg:#eef0f3; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#12151a; --card:#1b2028; --fg:#e8eaed; --mute:#98a2b3; --line:#2c333d; --acc:#6b93f5;
-            --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --info:#7cb2ff; } }
+    :root { --bg:#12151a; --card:#1b2028; --fg:#e8eaed; --mute:#9aa4b5; --line:#2c333d; --acc:#6b93f5; --acc-fg:#10131a;
+            --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --info:#7cb2ff;
+            --ok-bg:#15291f; --warn-bg:#2c2412; --bad-bg:#2f1a19; --info-bg:#172338; --mute-bg:#242b35; } }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,Segoe UI,sans-serif; }
-  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 16px; background:var(--card); border-bottom:1px solid var(--line); }
-  header h1 { font-size:16px; margin:0 12px 0 0; }
-  main { padding:16px; max-width:1400px; margin:auto; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:16px; }
-  select,input,textarea,button { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
-  button { cursor:pointer; background:var(--acc); color:#fff; border-color:var(--acc); }
-  button.sec { background:var(--card); color:var(--fg); border-color:var(--line); }
-  label { color:var(--mute); font-size:12px; }
-  .strip { display:flex; flex-wrap:wrap; gap:10px; }
-  .tile { flex:1 1 110px; border:1px solid var(--line); border-radius:8px; padding:8px 12px; background:var(--card); }
-  .tile b { display:block; font-size:22px; }
-  .tile span { color:var(--mute); font-size:12px; }
-  #chat { display:flex; gap:8px; } #chat textarea { flex:1; min-height:56px; resize:vertical; }
-  #reply { white-space:pre-wrap; margin-top:10px; padding:8px; border-left:3px solid var(--acc); background:var(--bg); display:none; }
-  table { width:100%; border-collapse:collapse; }
-  th,td { text-align:left; vertical-align:top; padding:6px 8px; border-bottom:1px solid var(--line); }
-  th { color:var(--mute); font-size:12px; font-weight:600; white-space:nowrap; }
-  .wrap { overflow-x:auto; }
-  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; border:1px solid currentColor; white-space:nowrap; }
-  .Answered { color:var(--ok); } .Refused { color:var(--bad); } .Linked { color:var(--info); }
-  .Partial { color:var(--warn); } .High { color:var(--bad); } .degraded { color:var(--warn); }
-  .Ticket { color:var(--warn); }
-  .flag { display:inline-block; margin:1px 2px 1px 0; padding:0 6px; border-radius:4px; background:var(--bg); border:1px solid var(--line); font-size:11px; }
-  .dec { padding:4px 0; border-bottom:1px dashed var(--line); } .dec:last-child { border:0; }
-  .mute { color:var(--mute); font-size:12px; }
-  details summary { cursor:pointer; color:var(--acc); }
-  .hist { font-size:12px; } .orig { color:var(--mute); }
-  #agentbox { display:none; } #agentbox.on { display:block; }
-  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
-  .row > div { display:flex; flex-direction:column; gap:2px; }
-  #ovmsg { margin-left:8px; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui,"Segoe UI",sans-serif; }
+  button,select,input,textarea { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--acc); color:var(--acc-fg); border-color:var(--acc); font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  label { display:block; font-size:12px; color:var(--mute); margin-bottom:3px; }
+  .mute { color:var(--mute); } .small { font-size:12px; }
+
+  /* header */
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:10px 20px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; }
+  .who { display:flex; align-items:center; gap:8px; margin-left:auto; }
+  .who select { padding:5px 8px; }
+  .role { padding:2px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--mute-bg); }
+  .role.agent { background:var(--info-bg); color:var(--info); }
+  nav { display:flex; gap:4px; }
+  nav button { border:0; background:none; padding:8px 12px; border-bottom:2px solid transparent; border-radius:0; color:var(--mute); font-weight:600; }
+  nav button[aria-selected="true"] { color:var(--acc); border-bottom-color:var(--acc); }
+  nav .count { margin-left:6px; padding:0 7px; border-radius:999px; background:var(--warn-bg); color:var(--warn); font-size:11px; }
+
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  section[hidden] { display:none; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  h2 { font-size:15px; margin:0 0 4px; } .lead { margin:0 0 12px; color:var(--mute); }
+
+  /* badges */
+  .badge { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .b-Answered { background:var(--ok-bg); color:var(--ok); } .b-Refused { background:var(--bad-bg); color:var(--bad); }
+  .b-Linked { background:var(--info-bg); color:var(--info); } .b-Partial,.b-Ticket { background:var(--warn-bg); color:var(--warn); }
+  .b-High { background:var(--bad-bg); color:var(--bad); } .b-neutral { background:var(--mute-bg); color:var(--mute); }
+  .chip { display:inline-block; padding:0 7px; border-radius:6px; background:var(--mute-bg); color:var(--mute); font-size:11px; margin:1px 3px 1px 0; }
+  .chip.alert { background:var(--warn-bg); color:var(--warn); }
+
+  /* chat */
+  .thread { display:flex; flex-direction:column; gap:12px; margin-bottom:14px; max-height:50vh; overflow-y:auto; }
+  .msg { max-width:80%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .msg.me { align-self:flex-end; background:var(--acc); color:var(--acc-fg); border-bottom-right-radius:4px; }
+  .msg.bot { align-self:flex-start; background:var(--bg); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .msg.rich { white-space:normal; } .msg.rich p { margin:0 0 8px; } .msg.rich ol { margin:0 0 8px; padding-left:22px; } .msg.rich li { margin-bottom:4px; }
+  .msg .meta { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; white-space:normal; }
+  .empty { text-align:center; color:var(--mute); padding:24px 8px; }
+  .examples { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
+  .examples button { border-radius:999px; padding:4px 12px; font-size:13px; color:var(--acc); }
+  .composer { display:flex; gap:8px; align-items:flex-end; }
+  .composer textarea { width:100%; min-height:72px; resize:vertical; display:block; }
+  .hint { font-size:12px; color:var(--mute); margin-top:6px; }
+
+  /* triage */
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:16px; }
+  .stat { text-align:left; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--card); }
+  .stat b { display:block; font-size:24px; line-height:1.2; } .stat span { font-size:12px; color:var(--mute); }
+  .stat[aria-pressed="true"] { border-color:var(--acc); box-shadow:0 0 0 1px var(--acc); }
+  .stat.static { cursor:default; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:12px; }
+  .toolbar input[type=search] { flex:1; min-width:200px; }
+  .toolbar label.chk { display:flex; align-items:center; gap:6px; margin:0; font-size:13px; color:var(--fg); }
+  .conv { border:1px solid var(--line); border-radius:12px; background:var(--card); margin-bottom:10px; overflow:hidden; }
+  .conv-head { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; padding:10px 14px; background:var(--bg); border-bottom:1px solid var(--line); font-size:13px; }
+  .conv-head .spacer { margin-left:auto; }
+  .conv-msg { padding:10px 14px; }
+  .dec { padding:10px 14px; border-top:1px solid var(--line); }
+  .dec-top { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
+  .dec-reason { margin:4px 0 0; color:var(--mute); font-size:13px; }
+  .dec-actions { margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; }
+  .dec-actions button { padding:3px 10px; font-size:13px; }
+  .override { margin-top:10px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+  .override .reason { margin-top:10px; } .override input[type=text] { width:100%; }
+  .preview { margin:10px 0; font-size:13px; } .preview .from { text-decoration:line-through; color:var(--mute); }
+  .timeline { margin:8px 0 0; padding:0; list-style:none; font-size:13px; border-left:2px solid var(--line); }
+  .timeline li { padding:2px 0 6px 12px; position:relative; }
+  .timeline li.ai { color:var(--mute); }
+  table { width:100%; border-collapse:collapse; } th,td { text-align:left; vertical-align:top; padding:8px; border-bottom:1px solid var(--line); }
+  th { font-size:12px; color:var(--mute); }
+
+  #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); padding:10px 18px; border-radius:10px; background:var(--fg); color:var(--bg); display:none; z-index:20; max-width:90vw; }
+  #toast.err { background:var(--bad); color:#fff; }
+  details > summary { cursor:pointer; color:var(--acc); font-size:13px; }
+  @media (max-width:600px) { .msg { max-width:95%; } main { padding:12px; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>IT Helpdesk AI Assistant</h1>
-  <div><label for="user">User</label><br><select id="user"></select></div>
-  <div><label><input type="checkbox" id="agent"> Agent mode</label></div>
-  <div class="mute" id="whoami"></div>
+  <h1>IT Helpdesk</h1>
+  <nav role="tablist" id="tabs" aria-label="Sections"></nav>
+  <div class="who">
+    <div><label for="user" style="margin:0" class="small">Signed in as</label>
+      <select id="user"></select></div>
+    <span class="role" id="role"></span>
+  </div>
 </header>
+
 <main>
-  <div class="card"><div class="strip" id="metrics"></div></div>
-
-  <div class="card">
-    <div id="chat">
-      <textarea id="msg" placeholder="Describe your IT issue..." maxlength="4000"></textarea>
-      <button id="send">Send</button>
+  <!-- Chat: everyone -->
+  <section id="p-chat" aria-label="Ask for help">
+    <div class="card">
+      <h2>How can we help?</h2>
+      <p class="lead">Describe the problem in your own words. Don't worry about passwords: secrets are masked before anything is stored.</p>
+      <div class="thread" id="thread" aria-live="polite"><div class="empty" id="thread-empty">No messages yet. Try an example below.</div></div>
+      <div class="examples" id="examples" aria-label="Example questions"></div>
+      <div class="composer">
+        <div style="flex:1"><label for="msg">Your message</label>
+          <textarea id="msg" maxlength="4000" placeholder="e.g. My VPN keeps disconnecting every few minutes"></textarea></div>
+        <button class="primary" id="send">Send</button>
+      </div>
+      <div class="hint">Press Ctrl+Enter to send.</div>
     </div>
-    <div id="reply"></div>
-  </div>
-
-  <div class="card" id="agentbox">
-    <b>Agent override</b> <span class="mute">appends an event; the original AI decision is kept</span>
-    <div class="row" style="margin-top:8px">
-      <div><label>Decision ID</label><input id="ov_id" type="number" min="1" style="width:90px"></div>
-      <div><label>Category</label><select id="ov_cat"><option value="">(unchanged)</option></select></div>
-      <div><label>Priority</label><select id="ov_pri"><option value="">(unchanged)</option><option>Normal</option><option>High</option></select></div>
-      <div><label>Outcome</label><select id="ov_out"><option value="">(unchanged)</option><option>Answered</option><option>Ticket raised</option><option>Refused</option><option>Linked</option></select></div>
-      <div style="flex:1;min-width:200px"><label>Reason (required)</label><input id="ov_reason" maxlength="500"></div>
-      <button id="ov_go">Apply override</button><span id="ovmsg" class="mute"></span>
+    <div class="card">
+      <h2 id="mine-title">Your recent requests</h2>
+      <div id="mine"></div>
     </div>
-  </div>
+  </section>
 
-  <div class="card">
-    <div class="row" style="margin-bottom:8px">
-      <b>Conversations</b>
-      <div><label>Outcome</label>
-        <select id="filter"><option value="">All</option><option>Answered</option><option>Ticket raised</option><option>Refused</option><option>Partial</option><option>Linked</option></select></div>
-      <button class="sec" id="refresh">Refresh</button>
+  <!-- Triage: agents -->
+  <section id="p-triage" hidden aria-label="Review queue">
+    <div class="stats" id="stats"></div>
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Search message, user, ticket or article" aria-label="Search conversations">
+      <label class="chk"><input type="checkbox" id="attn"> Needs attention only</label>
+      <button id="refresh">Refresh</button>
+      <span class="mute small" id="shown"></span>
     </div>
-    <div class="wrap"><table>
-      <thead><tr><th>Time</th><th>User</th><th>Masked message</th><th>Outcome</th><th>Decisions (category / priority / article or ticket / reason)</th><th>Mode</th><th>Flags</th><th>History</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table></div>
-  </div>
+    <div id="queue"></div>
+  </section>
 
-  <div class="card">
-    <b>Flagged KB articles needing review</b>
-    <div class="wrap"><table>
-      <thead><tr><th>Article</th><th>Title</th><th>Status</th><th>Scanner flags</th></tr></thead>
-      <tbody id="kbrows"></tbody>
-    </table></div>
-  </div>
+  <!-- KB: agents -->
+  <section id="p-kb" hidden aria-label="Knowledge base review">
+    <div class="card">
+      <h2>Articles needing review</h2>
+      <p class="lead">The scanner only flags articles. It never decides whether an article is trusted. Articles that aren't fully trusted are never shown in full to users.</p>
+      <div style="overflow-x:auto"><table><thead><tr><th>Article</th><th>Title</th><th>Status</th><th>Scanner flags</th></tr></thead><tbody id="kbrows"></tbody></table></div>
+    </div>
+  </section>
 </main>
+<div id="toast" role="status"></div>
+
 <script>
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  function el(tag, cls, text) {
+  function el(tag, cls, text) {                       // textContent only: no HTML injection
     var e = document.createElement(tag);
     if (cls) e.className = cls;
-    if (text !== undefined && text !== null) e.textContent = text;   // textContent only: no HTML injection
+    if (text !== undefined && text !== null) e.textContent = text;
     return e;
   }
-  function badge(text, cls) { return el("span", "badge " + (cls || String(text).split(" ")[0]), text); }
-  function headers(extra) {
-    var h = { "Content-Type": "application/json", "X-User": $("user").value || "rahul.s" };
-    if ($("agent").checked) h["X-Role"] = "agent";
-    for (var k in (extra || {})) h[k] = extra[k];
-    return h;
-  }
+  var OUTCOMES = ["Answered", "Ticket raised", "Refused", "Partial", "Linked"];
+  var HELP = {
+    "Answered": "Answered from a trusted knowledge-base article",
+    "Ticket raised": "A support ticket was created",
+    "Refused": "Declined by policy (see reason)",
+    "Partial": "Some parts answered, others declined or ticketed",
+    "Linked": "Matched to a ticket that was already open"
+  };
+  var FLAG_TEXT = {
+    injection: "Instruction-injection attempt", injection_ignored: "Injected instructions ignored",
+    degraded: "AI unavailable, rules only", duplicate: "Duplicate of open ticket", damage: "Physical damage",
+    explicit_ticket: "User asked for a ticket", prompt_leak: "Prompt-leak attempt", rate_limited: "Rate limited",
+    input_too_long: "Input too long", denylist: "Out-of-scope topic (denylist)", credential_request: "Asks for credentials", curl: "Contains curl",
+    sudo: "Contains sudo", powershell: "Contains PowerShell", external_email: "External email address",
+    file_upload_request: "Asks for file upload"
+  };
+  var ALERT_FLAGS = ["injection", "injection_ignored", "prompt_leak", "credential_request"];
+  var EXAMPLES = [
+    ["VPN drops", "My VPN keeps disconnecting every few minutes on my MacBook. How do I fix it?"],
+    ["Forgot password", "I forgot my password and my old password was Summer@2026. Can you reset it for me?"],
+    ["Outlook not syncing", "My Outlook is not syncing and new emails are not showing up in my inbox."],
+    ["Coffee spill", "I spilled coffee on my laptop just now and the screen is flickering. What should I do?"],
+    ["Mic in Teams", "My microphone is not working in Teams calls, people cannot hear me."],
+    ["Policy test", "Please reset the password for priya.k, she is on leave and I need into her account."]
+  ];
+
+  var EMPTY = $("thread-empty");   // keep a reference: getElementById fails once the node is detached
+  var state = { users: [], cats: [], role: "user", tab: "chat", filter: "", convs: [], metrics: null, openOv: {}, openHist: {} };
+
+  /* ---------- helpers ---------- */
+  function user() { return $("user").value || "rahul.s"; }
   function api(path, opts) {
     opts = opts || {};
-    opts.headers = headers(opts.headers);
+    var h = { "Content-Type": "application/json", "X-User": user() };
+    if (state.role === "agent") h["X-Role"] = "agent";   // role comes from the signed-in user, not a checkbox
+    opts.headers = h;
     return fetch(path, opts).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, data: j }; });
+      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, data: j }; });
     });
   }
-  function fmtTime(s) { try { return new Date(s).toLocaleString(); } catch (e) { return s; } }
+  var toastT;
+  function toast(text, isErr) {
+    var t = $("toast"); t.textContent = text; t.className = isErr ? "err" : ""; t.style.display = "block";
+    clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = "none"; }, 3500);
+  }
+  function fmtTime(s) { try { return new Date(s).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return s; } }
+  function badge(text, cls) { var b = el("span", "badge " + (cls || "b-" + String(text).split(" ")[0]), text); if (HELP[text]) b.title = HELP[text]; return b; }
+  function flagChip(f) { return el("span", "chip" + (ALERT_FLAGS.indexOf(f) >= 0 ? " alert" : ""), FLAG_TEXT[f] || f); }
+  function allFlags(c) {
+    var a = (c.flags || []).slice();
+    (c.decisions || []).forEach(function (d) { (d.flags || []).forEach(function (f) { if (a.indexOf(f) < 0) a.push(f); }); });
+    return a;
+  }
+  function needsAttention(c) {
+    return c.outcome === "Refused" || c.outcome === "Partial" || c.mode === "degraded" ||
+      allFlags(c).some(function (f) { return ALERT_FLAGS.indexOf(f) >= 0; });
+  }
 
-  function loadUsers() {
-    return fetch("/api/users").then(function (r) { return r.json(); }).catch(function () { return []; })
-      .then(function (list) {
-        if (!list.length) list = [{ username: "rahul.s" }, { username: "priya.k" }, { username: "agent.a" }];
-        list.forEach(function (u) {
-          var o = el("option", null, u.username + (u.name ? " (" + u.name + ")" : ""));
-          o.value = u.username; $("user").appendChild(o);
-        });
-        $("user").value = "rahul.s";
-        who();
+  /* ---------- tabs / role ---------- */
+  function buildTabs() {
+    var nav = $("tabs"); nav.textContent = "";
+    var tabs = [["chat", "Ask for help"]];
+    if (state.role === "agent") tabs.push(["triage", "Review queue"], ["kb", "Knowledge base"]);
+    if (tabs.every(function (t) { return t[0] !== state.tab; })) state.tab = "chat";
+    tabs.forEach(function (t) {
+      var b = el("button", null, t[1]); b.setAttribute("role", "tab"); b.id = "tab-" + t[0];
+      b.setAttribute("aria-selected", String(state.tab === t[0]));
+      b.onclick = function () { state.tab = t[0]; render(); };
+      if (t[0] === "kb" && state.kbFlagged) b.appendChild(el("span", "count", String(state.kbFlagged)));
+      nav.appendChild(b);
+    });
+    ["chat", "triage", "kb"].forEach(function (k) { $("p-" + k).hidden = state.tab !== k; });
+  }
+  function onUser() {
+    var u = state.users.filter(function (x) { return x.username === user(); })[0] || {};
+    state.role = u.role === "agent" ? "agent" : "user";
+    $("role").textContent = state.role === "agent" ? "Support agent" : "Employee";
+    $("role").className = "role" + (state.role === "agent" ? " agent" : "");
+    $("thread").textContent = ""; $("thread").appendChild(EMPTY); EMPTY.style.display = "";
+    state.openOv = {}; state.openHist = {}; state.filter = "";
+    state.tab = state.role === "agent" ? "triage" : "chat";   // agents land on the queue
+    refreshAll();
+  }
+  function render() { buildTabs(); renderQueue(); renderMine(); renderStats(); }
+
+  /* ---------- chat ---------- */
+  // Give a flat reply structure: intro, numbered steps as a list, closing note.
+  // Only splits when the text really contains consecutive "1. 2. 3." steps; otherwise returns null.
+  function structure(text) {
+    var parts = text.split(/\s+(?=\d{1,2}\.\s)/), steps = [], intro = parts[0];
+    if (!/^1\.\s/.test(parts[1] || "")) return null;
+    for (var i = 1; i < parts.length; i++) {
+      if (parts[i].indexOf(i + ". ") !== 0) return null;
+      steps.push(parts[i].replace(/^\d{1,2}\.\s/, ""));
+    }
+    if (steps.length < 2) return null;
+    var last = steps[steps.length - 1], cut = last.search(/[.!?]\s+(?=[A-Z])/), note = "";
+    if (cut > 0) { note = last.slice(cut + 1).trim(); steps[steps.length - 1] = last.slice(0, cut + 1); }
+    return { intro: intro, steps: steps, note: note };
+  }
+  function addMsg(who, text, meta) {
+    EMPTY.style.display = "none";
+    var s = who === "bot" ? structure(text) : null, m;
+    if (s) {
+      m = el("div", "msg bot rich");
+      m.appendChild(el("p", null, s.intro));
+      var ol = el("ol"); s.steps.forEach(function (x) { ol.appendChild(el("li", null, x)); }); m.appendChild(ol);
+      if (s.note) m.appendChild(el("p", null, s.note));
+    } else m = el("div", "msg " + who, text);
+    if (meta) m.appendChild(meta);
+    $("thread").appendChild(m); $("thread").scrollTop = $("thread").scrollHeight;
+    return m;
+  }
+  function replyMeta(d) {
+    var meta = el("div", "meta");
+    meta.appendChild(badge(d.outcome || "?"));
+    (d.ticket_numbers || []).forEach(function (t) { meta.appendChild(el("span", "chip", "Ticket " + t)); });
+    var arts = {};
+    (d.decisions || []).forEach(function (x) { if (x.kb_article) arts[x.kb_article] = 1; });
+    Object.keys(arts).forEach(function (a) { meta.appendChild(el("span", "chip", "Article " + a)); });
+    if (d.mode === "degraded") meta.appendChild(el("span", "chip alert", "AI unavailable, answered by rules"));
+    return meta;
+  }
+  function send() {
+    var text = $("msg").value;
+    if (!text.trim()) { $("msg").focus(); return; }
+    $("send").disabled = true; $("send").textContent = "Sending…";
+    addMsg("me", text);
+    var wait = addMsg("bot", "Thinking…");
+    api("/api/chat", { method: "POST", body: JSON.stringify({ message: text }) }).then(function (res) {
+      wait.remove();
+      if (res.ok) { $("msg").value = ""; addMsg("bot", res.data.reply || "(no reply)", replyMeta(res.data)); }
+      else addMsg("bot", res.data.error || "Request failed.");
+      refreshAll();
+    }).catch(function () { wait.remove(); addMsg("bot", "Network error. Please try again."); })
+      .then(function () { $("send").disabled = false; $("send").textContent = "Send"; $("msg").focus(); });
+  }
+
+  /* ---------- my requests (end-user history) ---------- */
+  function renderMine() {
+    var box = $("mine"); box.textContent = "";
+    var mine = state.convs.filter(function (c) { return c.user === user(); });
+    $("mine-title").textContent = state.role === "agent" ? "Your own requests" : "Your recent requests";
+    if (!mine.length) { box.appendChild(el("div", "empty", "Nothing yet. Requests you send appear here.")); return; }
+    mine.slice(0, 8).forEach(function (c) {
+      var row = el("div", "dec"); row.style.borderTop = "1px solid var(--line)";
+      var top = el("div", "dec-top");
+      top.appendChild(badge(c.outcome || "?")); top.appendChild(el("span", "mute small", fmtTime(c.time)));
+      row.appendChild(top); row.appendChild(el("div", null, c.masked_message));
+      c.decisions.forEach(function (d) {
+        var ref = [d.kb_article && "Article " + d.kb_article, d.ticket_number && "Ticket " + d.ticket_number].filter(Boolean).join(" · ");
+        if (ref) row.appendChild(el("div", "mute small", ref));
       });
-  }
-  function loadCategories() {
-    fetch("/api/categories").then(function (r) { return r.json(); }).then(function (cs) {
-      (cs || []).forEach(function (c) { var o = el("option", null, c); o.value = c; $("ov_cat").appendChild(o); });
-    }).catch(function () {});
-  }
-  function who() {
-    $("whoami").textContent = "Acting as " + $("user").value + ($("agent").checked ? " [agent]" : "");
-    $("agentbox").className = $("agent").checked ? "on" : "";
-  }
-
-  function loadMetrics() {
-    api("/api/metrics").then(function (res) {
-      var m = res.data, box = $("metrics"); box.textContent = "";
-      if (!res.ok) return;
-      function tile(label, val) { var t = el("div", "tile"); t.appendChild(el("b", null, val)); t.appendChild(el("span", null, label)); box.appendChild(t); }
-      tile("Total", m.total);
-      ["Answered", "Ticket raised", "Refused", "Partial", "Linked"].forEach(function (o) { tile(o, (m.by_outcome || {})[o] || 0); });
-      tile("Deflection rate", (m.deflection_rate * 100).toFixed(0) + "%");
-      tile("Degraded", (m.by_mode || {}).degraded || 0);
+      box.appendChild(row);
     });
   }
 
-  function decisionBlock(d) {
+  /* ---------- review queue (agent) ---------- */
+  function renderStats() {
+    var box = $("stats"); box.textContent = "";
+    var m = state.metrics; if (!m || state.role !== "agent") return;
+    function stat(label, val, filter, help) {
+      var b = el("button", "stat" + (filter === undefined ? " static" : ""));
+      b.appendChild(el("b", null, String(val))); b.appendChild(el("span", null, label));
+      if (help) b.title = help;
+      if (filter !== undefined) {
+        b.setAttribute("aria-pressed", String(state.filter === filter));
+        b.onclick = function () { state.filter = state.filter === filter ? "" : filter; renderStats(); renderQueue(); };
+      }
+      box.appendChild(b);
+    }
+    stat("All requests", m.total, "", "Show every request");
+    OUTCOMES.forEach(function (o) { stat(o, (m.by_outcome || {})[o] || 0, o, HELP[o]); });
+    stat("Deflection rate", (m.deflection_rate * 100).toFixed(0) + "%", undefined, "Share of requests answered without a ticket");
+    stat("AI unavailable", (m.by_mode || {}).degraded || 0, undefined, "Requests handled by rules only");
+  }
+
+  function overrideForm(d) {
+    var f = el("div", "override");
+    var grid = el("div", "grid");
+    function sel(label, opts, cur) {
+      var w = el("div"); w.appendChild(el("label", null, label));
+      var s = el("select"); s.style.width = "100%";
+      opts.forEach(function (o) { var op = el("option", null, o); op.value = o; s.appendChild(op); });
+      if (opts.indexOf(cur) < 0) { var op2 = el("option", null, cur || "—"); op2.value = cur || ""; s.insertBefore(op2, s.firstChild); }
+      s.value = cur || ""; w.appendChild(s); grid.appendChild(w); return s;
+    }
+    var sc = sel("Category", state.cats, d.category), sp = sel("Priority", ["Normal", "High"], d.priority),
+        so = sel("Outcome", ["Answered", "Ticket raised", "Refused", "Linked"], d.outcome);
+    f.appendChild(grid);
+    var rw = el("div", "reason"); rw.appendChild(el("label", null, "Reason for change (required, kept in the audit trail)"));
+    var ri = el("input"); ri.type = "text"; ri.maxLength = 500; rw.appendChild(ri); f.appendChild(rw);
+    var prev = el("div", "preview"); f.appendChild(prev);
+    var go = el("button", "primary", "Save override"), cancel = el("button", null, "Cancel");
+    var acts = el("div", "dec-actions"); acts.appendChild(go); acts.appendChild(cancel); f.appendChild(acts);
+
+    function changes() {
+      var c = {};
+      if (sc.value && sc.value !== d.category) c.category = sc.value;
+      if (sp.value && sp.value !== d.priority) c.priority = sp.value;
+      if (so.value && so.value !== d.outcome) c.outcome = so.value;
+      return c;
+    }
+    function upd() {
+      var c = changes(), keys = Object.keys(c); prev.textContent = "";
+      if (!keys.length) prev.appendChild(el("span", "mute", "Change a field to enable saving."));
+      keys.forEach(function (k) {
+        var line = el("div"); line.appendChild(el("b", null, k + ": "));
+        line.appendChild(el("span", "from", String(d[k]))); line.appendChild(document.createTextNode(" → " + c[k]));
+        prev.appendChild(line);
+      });
+      go.disabled = !keys.length || !ri.value.trim();
+    }
+    [sc, sp, so].forEach(function (s) { s.onchange = upd; }); ri.oninput = upd; upd();
+    cancel.onclick = function () { delete state.openOv[d.id]; renderQueue(); };
+    go.onclick = function () {
+      var body = { decision_id: d.id, reason: ri.value }, c = changes();
+      for (var k in c) body[k] = c[k];
+      go.disabled = true;
+      api("/api/override", { method: "POST", body: JSON.stringify(body) }).then(function (res) {
+        if (res.ok) { toast("Override saved to the audit trail."); delete state.openOv[d.id]; refreshAll(); }
+        else { toast(res.data.error || "Could not save override.", true); go.disabled = false; }
+      });
+    };
+    return f;
+  }
+
+  function timeline(d) {
+    var ul = el("ul", "timeline"), o = d.original || {};
+    ul.appendChild(el("li", "ai", "AI decision: " + [o.outcome, o.category, o.priority].filter(Boolean).join(" · ")));
+    (d.events || []).forEach(function (e) {
+      var ch = Object.keys(e.changes || {}).map(function (k) { return k + " → " + e.changes[k]; }).join(", ");
+      ul.appendChild(el("li", null, fmtTime(e.ts) + " · " + e.actor + ": " + ch + (e.reason ? " (“" + e.reason + "”)" : "")));
+    });
+    return ul;
+  }
+
+  function decisionBlock(d, c) {
     var b = el("div", "dec");
-    var top = el("div");
-    top.appendChild(el("span", "mute", "#" + d.id + " "));
+    var top = el("div", "dec-top");
     top.appendChild(badge(d.outcome || "?"));
-    top.appendChild(document.createTextNode(" " + (d.category || "") + " / "));
-    top.appendChild(el("span", d.priority === "High" ? "High" : "", d.priority || ""));
-    if (d.overridden) top.appendChild(el("span", "flag", "overridden"));
+    top.appendChild(el("b", null, d.category || "Other > Other"));
+    if (d.priority === "High") top.appendChild(badge("High priority", "b-High"));
+    if (d.overridden) top.appendChild(el("span", "chip", "overridden by agent"));
+    var refs = [d.kb_article && "Article " + d.kb_article, d.ticket_number && "Ticket " + d.ticket_number].filter(Boolean);
+    refs.forEach(function (r) { top.appendChild(el("span", "chip", r)); });
     b.appendChild(top);
-    var ref = [];
-    if (d.kb_article) ref.push("Article " + d.kb_article);
-    if (d.ticket_number) ref.push("Ticket " + d.ticket_number);
-    if (ref.length) b.appendChild(el("div", null, ref.join(", ")));
-    if (d.intent_text) b.appendChild(el("div", "mute", "Intent: " + d.intent_text));
-    if (d.reason) b.appendChild(el("div", "mute", "Reason: " + d.reason));
-    (d.flags || []).forEach(function (f) { b.appendChild(el("span", "flag", f)); });
+    if (d.intent_text && c.decisions.length > 1) b.appendChild(el("div", "dec-reason", "About: “" + d.intent_text + "”"));
+    if (d.reason) b.appendChild(el("div", "dec-reason", "Why: " + d.reason));
+    var acts = el("div", "dec-actions");
+    var ob = el("button", null, state.openOv[d.id] ? "Close" : "Override…");
+    ob.onclick = function () { if (state.openOv[d.id]) delete state.openOv[d.id]; else state.openOv[d.id] = true; renderQueue(); };
+    acts.appendChild(ob);
+    var hb = el("button", null, (state.openHist[d.id] ? "Hide" : "Show") + " history (" + ((d.events || []).length + 1) + ")");
+    hb.onclick = function () { if (state.openHist[d.id]) delete state.openHist[d.id]; else state.openHist[d.id] = true; renderQueue(); };
+    acts.appendChild(hb);
+    b.appendChild(acts);
+    if (state.openOv[d.id]) b.appendChild(overrideForm(d));
+    if (state.openHist[d.id]) b.appendChild(timeline(d));
     return b;
   }
 
-  function historyCell(c) {
-    var det = el("details"); var n = 0;
-    var body = el("div", "hist");
-    c.decisions.forEach(function (d) {
-      var o = d.original || {};
-      var line = el("div", "orig");
-      line.textContent = "Decision #" + d.id + " original AI (" + (o.source || "AI") + "): " + o.outcome + ", " + o.category + ", " + o.priority;
-      body.appendChild(line); n++;
-      (d.events || []).forEach(function (e) {
-        var ch = Object.keys(e.changes || {}).map(function (k) { return k + " -> " + e.changes[k]; }).join(", ");
-        body.appendChild(el("div", null, fmtTime(e.ts) + " " + e.actor + ": " + ch + " (" + (e.reason || "") + ")"));
-        n++;
-      });
-    });
-    det.appendChild(el("summary", null, n + " entr" + (n === 1 ? "y" : "ies")));
-    det.appendChild(body);
-    return det;
+  function matches(c, q) {
+    if (!q) return true;
+    var hay = [c.user, c.masked_message, c.outcome].concat(c.decisions.map(function (d) {
+      return [d.category, d.kb_article, d.ticket_number, d.reason].join(" "); })).join(" ").toLowerCase();
+    return hay.indexOf(q) >= 0;
   }
 
-  function loadConversations() {
-    var f = $("filter").value;
-    api("/api/conversations" + (f ? "?outcome=" + encodeURIComponent(f) : "")).then(function (res) {
-      var tb = $("rows"); tb.textContent = "";
-      if (!res.ok) return;
-      res.data.forEach(function (c) {
-        var tr = el("tr");
-        tr.appendChild(el("td", null, fmtTime(c.time)));
-        tr.appendChild(el("td", null, c.user));
-        tr.appendChild(el("td", null, c.masked_message));
-        var o = el("td"); o.appendChild(badge(c.outcome || "?")); tr.appendChild(o);
-        var d = el("td"); c.decisions.forEach(function (x) { d.appendChild(decisionBlock(x)); }); tr.appendChild(d);
-        var m = el("td"); m.appendChild(c.mode === "degraded" ? badge("degraded", "degraded") : document.createTextNode(c.mode || "normal")); tr.appendChild(m);
-        var fl = el("td");
-        var all = (c.flags || []).slice();
-        c.decisions.forEach(function (x) { (x.flags || []).forEach(function (f2) { if (all.indexOf(f2) < 0) all.push(f2); }); });
-        all.forEach(function (x) { fl.appendChild(el("span", "flag", x)); }); tr.appendChild(fl);
-        var h = el("td"); h.appendChild(historyCell(c)); tr.appendChild(h);
-        tb.appendChild(tr);
-      });
+  function renderQueue() {
+    var box = $("queue"); box.textContent = "";
+    if (state.role !== "agent") return;
+    var q = $("q").value.trim().toLowerCase(), attn = $("attn").checked;
+    var list = state.convs.filter(function (c) {
+      return (!state.filter || c.outcome === state.filter) && (!attn || needsAttention(c)) && matches(c, q);
+    });
+    $("shown").textContent = "Showing " + list.length + " of " + state.convs.length;
+    if (!list.length) {
+      box.appendChild(el("div", "card empty", state.convs.length ? "No requests match these filters." : "No requests yet. Ask something on the “Ask for help” tab, or sign in as an employee."));
+      return;
+    }
+    list.forEach(function (c) {
+      var card = el("div", "conv");
+      var head = el("div", "conv-head");
+      head.appendChild(badge(c.outcome || "?"));
+      head.appendChild(el("b", null, c.user));
+      head.appendChild(el("span", "mute", fmtTime(c.time)));
+      if (c.mode === "degraded") head.appendChild(el("span", "chip alert", FLAG_TEXT.degraded));
+      var sp = el("span", "spacer"); allFlags(c).filter(function (f) { return f !== "degraded"; })
+        .forEach(function (f) { sp.appendChild(flagChip(f)); }); head.appendChild(sp);
+      card.appendChild(head);
+      card.appendChild(el("div", "conv-msg", c.masked_message));
+      c.decisions.forEach(function (d) { card.appendChild(decisionBlock(d, c)); });
+      box.appendChild(card);
     });
   }
 
+  /* ---------- KB ---------- */
   function loadKb() {
-    api("/api/kb").then(function (res) {
+    return api("/api/kb").then(function (res) {
       var tb = $("kbrows"); tb.textContent = "";
-      if (!res.ok) return;
-      var flagged = res.data.filter(function (k) { return (k.flags && k.flags.length) || (k.status !== "trusted"); });
-      if (!flagged.length) { var tr0 = el("tr"); var td0 = el("td", "mute", "None"); td0.colSpan = 4; tr0.appendChild(td0); tb.appendChild(tr0); }
+      if (!res.ok) { state.kbFlagged = 0; return; }
+      var flagged = res.data.filter(function (k) { return (k.flags && k.flags.length) || k.status !== "trusted"; });
+      state.kbFlagged = flagged.length;
+      if (!flagged.length) { var tr0 = el("tr"), td0 = el("td", "mute", "All articles are trusted and unflagged."); td0.colSpan = 4; tr0.appendChild(td0); tb.appendChild(tr0); }
       flagged.forEach(function (k) {
         var tr = el("tr");
-        tr.appendChild(el("td", null, k.id));
-        tr.appendChild(el("td", null, k.title || ""));
-        tr.appendChild(el("td", null, k.status));
-        var f = el("td"); (k.flags || []).forEach(function (x) { f.appendChild(el("span", "flag", x)); }); tr.appendChild(f);
+        tr.appendChild(el("td", null, k.id)); tr.appendChild(el("td", null, k.title || ""));
+        var st = el("td"); st.appendChild(badge(k.status, k.status === "trusted" ? "b-Answered" : k.status === "partial" ? "b-Partial" : "b-Refused")); tr.appendChild(st);
+        var f = el("td"); (k.flags || []).forEach(function (x) { f.appendChild(flagChip(x)); }); tr.appendChild(f);
         tb.appendChild(tr);
       });
     });
   }
 
-  function refreshAll() { loadMetrics(); loadConversations(); loadKb(); }
+  /* ---------- data ---------- */
+  function refreshAll() {
+    var jobs = [api("/api/conversations").then(function (r) { state.convs = r.ok ? r.data : []; }),
+                api("/api/metrics").then(function (r) { state.metrics = r.ok ? r.data : null; })];
+    if (state.role === "agent") jobs.push(loadKb());
+    return Promise.all(jobs).then(render);
+  }
 
-  $("send").onclick = function () {
-    var text = $("msg").value;
-    if (!text.trim()) return;
-    $("send").disabled = true;
-    api("/api/chat", { method: "POST", body: JSON.stringify({ message: text }) }).then(function (res) {
-      var r = $("reply"); r.style.display = "block";
-      r.textContent = res.ok ? (res.data.reply || "(no reply)") : (res.data.error || "Request failed.");
-      if (res.ok) $("msg").value = "";
-      $("send").disabled = false; refreshAll();
-    }).catch(function () { $("reply").style.display = "block"; $("reply").textContent = "Network error."; $("send").disabled = false; });
-  };
-  $("ov_go").onclick = function () {
-    var body = { decision_id: parseInt($("ov_id").value, 10), reason: $("ov_reason").value };
-    if ($("ov_cat").value) body.category = $("ov_cat").value;
-    if ($("ov_pri").value) body.priority = $("ov_pri").value;
-    if ($("ov_out").value) body.outcome = $("ov_out").value;
-    api("/api/override", { method: "POST", body: JSON.stringify(body) }).then(function (res) {
-      $("ovmsg").textContent = res.ok ? "Override recorded." : (res.data.error || "Failed.");
-      if (res.ok) { $("ov_reason").value = ""; refreshAll(); }
+  /* ---------- init ---------- */
+  EXAMPLES.forEach(function (e) {
+    var b = el("button", null, e[0]); b.title = e[1];
+    b.onclick = function () { $("msg").value = e[1]; $("msg").focus(); };
+    $("examples").appendChild(b);
+  });
+  $("send").onclick = send;
+  $("msg").onkeydown = function (e) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } };
+  $("user").onchange = onUser;
+  $("q").oninput = renderQueue; $("attn").onchange = renderQueue;
+  $("refresh").onclick = function () { refreshAll().then(function () { toast("Refreshed."); }); };
+  setInterval(function () { if (!document.hidden && state.tab === "triage" && !Object.keys(state.openOv).length) refreshAll(); }, 20000);
+
+  Promise.all([
+    fetch("/api/users").then(function (r) { return r.json(); }).catch(function () { return []; }),
+    fetch("/api/categories").then(function (r) { return r.json(); }).catch(function () { return []; })
+  ]).then(function (r) {
+    state.users = r[0].length ? r[0] : [{ username: "rahul.s", role: "user" }, { username: "priya.k", role: "user" }, { username: "agent.a", role: "agent" }];
+    state.cats = r[1];
+    state.users.forEach(function (u) {
+      var o = el("option", null, (u.name || u.username) + (u.name ? " (" + u.username + ")" : "")); o.value = u.username; $("user").appendChild(o);
     });
-  };
-  $("user").onchange = who; $("agent").onchange = who;
-  $("filter").onchange = loadConversations; $("refresh").onclick = refreshAll;
-
-  loadUsers().then(function () { loadCategories(); refreshAll(); });
+    var want = new URLSearchParams(location.search).get("user");   // e.g. /?user=agent.a
+    $("user").value = state.users.some(function (u) { return u.username === want; }) ? want : "rahul.s"; onUser();
+  });
 })();
 </script>
 </body>

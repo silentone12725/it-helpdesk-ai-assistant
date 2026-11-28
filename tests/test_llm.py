@@ -315,3 +315,10 @@ def test_all_templates_pass_validate():
     for kind, text, cit, lang, tno, reason in cases:
         r = template_reply(kind, text, cit, lang, ticket_no=tno, reason=reason)
         assert validate_reply(r, text, []), r
+
+
+def test_validate_reply_rejects_echoed_prompt_delimiters():
+    from app import llm
+    leaked = "<<<APPROVED\nRestart the app.\nAPPROVED>>>\n\n(Source: KB-01)"
+    assert not llm.validate_reply(leaked, "Restart the app.", [])
+    assert llm.validate_reply("Restart the app.", "Restart the app.", [])

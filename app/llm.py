@@ -165,6 +165,8 @@ def validate_reply(reply, allowed_text, allowed_urls):
     try:
         if not reply or not str(reply).strip():
             return False
+        if re.search(r"<<<|>>>|\b(?:APPROVED|DATA)>>>|<<<(?:APPROVED|DATA)\b", str(reply)):
+            return False  # model echoed the prompt delimiters; use the safe template instead
         allowed = (allowed_text or "").lower()
         allow_urls = [u.lower().rstrip("/") for u in (allowed_urls or [])]
         for u in _URL.findall(reply):

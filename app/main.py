@@ -158,7 +158,9 @@ def kb():
 @app.get("/api/users")
 def users():
     d = (_load_json("config/directory.json") or {}).get("users", {})
-    return [{"username": k, "name": v.get("name")} for k, v in d.items()]
+    return [{"username": k, "name": v.get("name"), "department": v.get("department"),
+             "role": "agent" if (k.startswith("agent.") or v.get("department") == "IT Service Desk")
+             else "user"} for k, v in d.items()]
 
 
 @app.get("/api/categories")
