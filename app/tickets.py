@@ -33,7 +33,9 @@ def reset():
         pass
 
 
-def create_ticket(user, category, priority, summary, request_id):
+def create_ticket(user, category, priority, summary, request_id, simulate_timeout=False):
+    """simulate_timeout: store the ticket, then raise a timeout (scenario 9). Per call, so a
+    concurrent request can never consume another request's simulated failure."""
     global FAIL_NEXT
     with _lock:
         t = _by_request.get(request_id)
@@ -42,7 +44,7 @@ def create_ticket(user, category, priority, summary, request_id):
             t = {"ticket_number": "INC-%d" % _counter[0], "request_id": request_id, "user": user,
                  "category": category, "priority": priority, "summary": summary, "status": "Open"}
             _by_request[request_id] = t
-        if FAIL_NEXT:
+        if simulate_timeout or FAIL_NEXT:
             FAIL_NEXT = False
             raise TicketTimeout("simulated timeout")
         return {"ticket_number": t["ticket_number"], "request_id": request_id}
@@ -86,7 +88,7 @@ def _created(request_id, user, category, number, attempts):
     return {"state": "CREATED", "ticket_number": number}
 
 
-def submit(user, category, priority, summary, request_id):
+def submit(user, category, priority, summary, request_id, simulate_timeout=False):
     store.new_request(request_id, user)  # PENDING persisted BEFORE the API call
     retries = _retry_limit()
     attempts = 0
@@ -94,7 +96,10 @@ def submit(user, category, priority, summary, request_id):
     while attempts <= retries:
         attempts += 1
         try:
-            res = create_ticket(user, category, priority, summary, request_id)
+            if simulate_timeout and attempts == 1:
+                res = create_ticket(user, category, priority, summary, request_id, simulate_timeout=True)
+            else:
+                res = create_ticket(user, category, priority, summary, request_id)
             return _created(request_id, user, category, res["ticket_number"], attempts)
         except TicketRejected:
             store.set_ticket_state(request_id, "FAILED", attempts=attempts)

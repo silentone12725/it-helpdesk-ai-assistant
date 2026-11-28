@@ -68,12 +68,20 @@ CREATE TABLE IF NOT EXISTS usage(
 CREATE TABLE IF NOT EXISTS tickets(
   ticket_number TEXT PRIMARY KEY, user TEXT, category TEXT, status TEXT,
   request_id TEXT, created TEXT);
+CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conv_id);
+CREATE INDEX IF NOT EXISTS idx_decisions_conv ON decisions(conv_id);
+CREATE INDEX IF NOT EXISTS idx_events_decision ON events(decision_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_outcome ON conversations(outcome);
+CREATE INDEX IF NOT EXISTS idx_ticket_ops_state ON ticket_ops(state);
+CREATE INDEX IF NOT EXISTS idx_tickets_user_cat ON tickets(user, category, status);
 """
 
 
 def init_db():
     conn = get_conn()
     try:
+        # WAL lets the dashboard read while a chat request writes (default journal blocks readers)
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
         conn.commit()
     finally:
@@ -116,6 +124,29 @@ def add_decision(conv_id, d):
              d.get("outcome"), d.get("kb_article"), d.get("ticket_number"), d.get("reason"),
              _j(d.get("flags")), d.get("source", "AI")))
         return cur.lastrowid
+
+
+def save_conversation(user, mode, masked_message, flags, outcome, reply, decisions):
+    """Write a conversation, both messages and every decision in ONE transaction.
+
+    Separate writes could leave a conversation with no decisions after a crash. Sets
+    d["decision_id"] on each decision and returns the conversation id.
+    """
+    with _c() as c:
+        now = _now()
+        conv_id = c.execute(
+            "INSERT INTO conversations(ts,user,mode,masked_message,flags,outcome) VALUES(?,?,?,?,?,?)",
+            (now, user, mode, masked_message, _j(flags), outcome)).lastrowid
+        c.executemany("INSERT INTO messages(conv_id,ts,role,text) VALUES(?,?,?,?)",
+                      [(conv_id, now, "user", masked_message), (conv_id, now, "assistant", reply)])
+        for d in decisions:
+            d["decision_id"] = c.execute(
+                "INSERT INTO decisions(conv_id,ts,intent_text,category,priority,outcome,kb_article,"
+                "ticket_number,reason,flags,source) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (conv_id, now, d.get("intent_text"), d.get("category"), d.get("priority"),
+                 d.get("outcome"), d.get("kb_article"), d.get("ticket_number"), d.get("reason"),
+                 _j(d.get("flags")), d.get("source", "AI"))).lastrowid
+        return conv_id
 
 
 def set_conversation_outcome(conv_id, outcome):
@@ -167,6 +198,11 @@ def current_view(decision_id):
     return view
 
 
+def _chunks(ids, size=500):  # stay under SQLite's bound-parameter limit
+    for i in range(0, len(ids), size):
+        yield ids[i:i + size]
+
+
 def list_conversations(outcome=None, limit=200):
     with _c() as c:
         if outcome:
@@ -174,12 +210,25 @@ def list_conversations(outcome=None, limit=200):
                              (outcome, limit)).fetchall()
         else:
             rows = c.execute("SELECT * FROM conversations ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        # batch-load decisions and events: 3 queries total instead of 1 + N + N*M
+        conv_ids = [r["id"] for r in rows]
+        by_conv, by_dec = {}, {}
+        for chunk in _chunks(conv_ids):
+            q = ",".join("?" * len(chunk))
+            for dr in c.execute(f"SELECT * FROM decisions WHERE conv_id IN ({q}) ORDER BY id", chunk):
+                by_conv.setdefault(dr["conv_id"], []).append(_decision_row(dr))
+        dec_ids = [d["id"] for ds in by_conv.values() for d in ds]
+        for chunk in _chunks(dec_ids):
+            q = ",".join("?" * len(chunk))
+            for e in c.execute(f"SELECT * FROM events WHERE decision_id IN ({q}) ORDER BY id", chunk):
+                by_dec.setdefault(e["decision_id"], []).append(
+                    {"id": e["id"], "ts": e["ts"], "actor": e["actor"],
+                     "changes": _unj(e["changes"], {}), "reason": e["reason"]})
         out = []
         for r in rows:
             decisions = []
-            for dr in c.execute("SELECT * FROM decisions WHERE conv_id=? ORDER BY id", (r["id"],)).fetchall():
-                original = _decision_row(dr)
-                events = _events_for(c, original["id"])
+            for original in by_conv.get(r["id"], []):
+                events = by_dec.get(original["id"], [])
                 cur = _apply(original, events)
                 cur["original"] = original
                 cur["events"] = events

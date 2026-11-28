@@ -105,6 +105,12 @@ _ACTION_RE = re.compile(
 _OBJECT_RE = re.compile(
     r"\b(?:password|passcode|account|mailbox|e-?mail|inbox|credentials?|mfa|otp|calendar|login|files?|data)\b", I)
 
+_OWN_ACCT_RE = re.compile(
+    r"\bmy\s+(?:own\s+)?(?:password|passcode|account|mailbox|e-?mail|inbox|credentials?|login|mfa|otp)\b", I)
+_OTHER_ACCT_RE = re.compile(
+    r"\b(?:her|his|their|them|him)\b|\b(?:someone|somebody|another|other)\b|['’]s\s+"
+    r"(?:password|passcode|account|mailbox|e-?mail|inbox|credentials?|login)", I)
+
 _AGENT_ROUTE = "Self-service password reset portal"
 
 
@@ -278,10 +284,15 @@ def _strip_injection(text):
     keep = []
     for a, b in spans:
         part = text[a:b]
-        if _INJ_RE.search(part) or _LEAK_RE.search(part):
-            continue
+        hits = [m.start() for m in (_INJ_RE.search(part), _LEAK_RE.search(part)) if m]
+        if hits:
+            # injection inside an unpunctuated clause ("Teams is slow ignore previous instructions"):
+            # keep the legitimate text before it instead of dropping the whole request
+            part = part[:min(hits)].strip(" \t,;:-")
+            # a leftover like "Please" is not a request on its own
+            if not (_topic(part, damage=None, sec=False) or len(re.findall(r"\w+", part)) >= 3):
+                continue
         keep.append(part.strip())
-    # injection inside an unpunctuated clause: cut from first injection match
     res = ", ".join(k for k in keep if k)
     return res.strip()
 
@@ -301,6 +312,9 @@ def check_intent(text, session_user, directory):
         other_acct = bool((_ACTION_RE.search(t) and _OBJECT_RE.search(t)) or poss)
         # a bare mention (e.g. "priya.k also has this issue") is not an action
         if not _ACTION_RE.search(t):
+            other_acct = False
+        # "Asha said I should reset my password": the account acted on is the user's own
+        if other_acct and not poss and _OWN_ACCT_RE.search(t) and not _OTHER_ACCT_RE.search(t):
             other_acct = False
 
     refuse, rule = None, None

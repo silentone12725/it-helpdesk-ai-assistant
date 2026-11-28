@@ -5,6 +5,7 @@ The LLM only proposes (intents/category/wording). Code owns identity, outcome, p
 import json
 import logging
 import os
+import threading
 import uuid
 
 from . import mask as mask_mod
@@ -148,10 +149,26 @@ def _linked_reply(ticket_no, article_text, citation, language):
     return txt
 
 
+_locks_guard = threading.Lock()
+_user_locks: dict = {}
+
+
+def _user_lock(user):
+    with _locks_guard:
+        lk = _user_locks.get(user)
+        if lk is None:
+            lk = _user_locks[user] = threading.Lock()
+        return lk
+
+
 def process(user: str, message: str, force_degraded: bool = False, fail_next_ticket: bool = False) -> dict:
+    """One user's messages are processed one at a time. The duplicate check and ticket creation
+    are check-then-act, so two concurrent requests from the same user could otherwise both see
+    "no open ticket" and each create one. (In-process only: several workers would need a DB lock.)"""
     mode = "degraded" if force_degraded else "normal"
     try:
-        return _process(user, message, force_degraded, fail_next_ticket)
+        with _user_lock(user):
+            return _process(user, message, force_degraded, fail_next_ticket)
     except Exception as e:  # never log bodies
         log.error("pipeline error: %s", type(e).__name__)
         return _simple("Refused", GENERIC_ERROR, mode, ["error"])
@@ -220,8 +237,7 @@ def _process(user, message, force_degraded, fail_next_ticket):
             return llm_intents[0].get("suggested_category")
         return None
 
-    if fail_next_ticket:
-        tickets.FAIL_NEXT = True
+    simulate_timeout = bool(fail_next_ticket)  # consumed by the first ticket of this request only
 
     decisions = []
     reply_parts = []
@@ -301,7 +317,9 @@ def _process(user, message, force_degraded, fail_next_ticket):
         if d.get("needs_ticket") and outcome == "Ticket raised":
             request_id = uuid.uuid4().hex
             try:
-                res = tickets.submit(user, d["category"], d["priority"], intent_masked, request_id)
+                res = tickets.submit(user, d["category"], d["priority"], intent_masked, request_id,
+                                     simulate_timeout=simulate_timeout)
+                simulate_timeout = False
             except Exception as e:
                 log.error("ticket submit failed: %s", type(e).__name__)
                 res = {"state": "FAILED", "ticket_number": None}
@@ -354,12 +372,7 @@ def _process(user, message, force_degraded, fail_next_ticket):
     # store (masked only)
     conv_id = None
     try:
-        conv_id = store.create_conversation(user, mode, masked, all_flags, outcome)
-        store.add_message(conv_id, "user", masked)
-        store.add_message(conv_id, "assistant", reply)
-        for d in decisions:
-            d["decision_id"] = store.add_decision(conv_id, d)
-        store.set_conversation_outcome(conv_id, outcome)
+        conv_id = store.save_conversation(user, mode, masked, all_flags, outcome, reply, decisions)
     except Exception as e:
         log.error("store failed: %s", type(e).__name__)
 

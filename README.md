@@ -80,3 +80,4 @@ A request record is persisted (PENDING) before the ticket API is called. A timeo
 - The mock ticket API is in memory, so after a restart PENDING/UNKNOWN records cannot be resolved against it. Production would use client idempotency keys and an outbox.
 - The real-model eval ran once with a small, fast model at temperature 0; other models and runs may vary, so "uncertain -> ticket" results are acceptable where a scenario allows.
 - The per-user cap limits messages per day; no cost accounting.
+- A user's messages are processed one at a time with an in-process lock, so concurrent requests cannot create duplicate tickets. This holds for a single uvicorn worker; several workers would need a database-level lock or a unique constraint on open tickets.

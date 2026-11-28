@@ -9,7 +9,7 @@ from typing import Optional
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import store, tickets
@@ -66,15 +66,36 @@ app = FastAPI(lifespan=lifespan)
 
 
 class ChatBody(BaseModel):
-    message: str
+    # hard cap well above the policy limit (2000): the pipeline still gives the polite
+    # "too long" reply, but a multi-megabyte body is rejected before any processing
+    message: str = Field(max_length=20000)
 
 
 class OverrideBody(BaseModel):
     decision_id: int
-    category: Optional[str] = None
-    priority: Optional[str] = None
-    outcome: Optional[str] = None
-    reason: str
+    category: Optional[str] = Field(default=None, max_length=100)
+    priority: Optional[str] = Field(default=None, max_length=20)
+    outcome: Optional[str] = Field(default=None, max_length=20)
+    reason: str = Field(max_length=2000)
+
+
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",  # responses carry (masked) user conversations
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+}
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    for k, v in _SECURITY_HEADERS.items():
+        resp.headers.setdefault(k, v)
+    return resp
 
 
 def _err(status, msg):

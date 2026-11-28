@@ -10,7 +10,15 @@ class LLMUnavailable(Exception):
     pass
 
 
-CALL_LOG = []  # every prompt actually sent: {"kind","prompt"}
+CALL_LOG = []  # every prompt actually sent: {"kind","prompt"}; trimmed to the latest CALL_LOG_MAX
+CALL_LOG_MAX = 1000  # a long-running server would otherwise grow this list without bound
+_clients: dict = {}  # (client class, key, base_url) -> client, reused for connection pooling
+
+
+def _record(kind, prompt):
+    CALL_LOG.append({"kind": kind, "prompt": prompt})
+    if len(CALL_LOG) > CALL_LOG_MAX:
+        del CALL_LOG[:-CALL_LOG_MAX]
 
 _LANGS = ("en", "hi", "hinglish")
 _FALLBACK_CAT = "Other > Other"
@@ -81,9 +89,14 @@ def _chat(kind, system, user):
         from openai import OpenAI  # lazy
     except Exception as e:
         raise LLMUnavailable("openai package missing") from e
-    CALL_LOG.append({"kind": kind, "prompt": system + "\n\n" + user})
+    _record(kind, system + "\n\n" + user)
     try:
-        client = OpenAI(api_key=key, base_url=base, timeout=10.0, max_retries=1)
+        ck = (OpenAI, key, base)
+        client = _clients.get(ck)
+        if client is None:
+            if len(_clients) > 8:  # config changed many times: don't hold stale clients forever
+                _clients.clear()
+            client = _clients[ck] = OpenAI(api_key=key, base_url=base, timeout=10.0, max_retries=1)
         r = client.chat.completions.create(
             model=model, temperature=0, extra_body=_thinking_disabled_kwargs(provider),
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -141,7 +154,8 @@ def compose(kind, masked_message, article_text, citation, language):
 
 _URL = re.compile(r"(?:https?://|www\.)[^\s)>\]]+", re.I)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_CMD = re.compile(r"\b(curl|wget|sudo|powershell|invoke-webrequest|iex)\b", re.I)
+_CMD = re.compile(r"\b(curl|wget|sudo|powershell|pwsh|invoke-webrequest|invoke-expression|iex|bash|"
+                  r"chmod|chown|rm\s+-rf|set-executionpolicy|reg\s+add|regedit|netsh|certutil|bitsadmin)\b", re.I)
 _CRED = re.compile(r"\b(password|passcode|otp|one[- ]time|token|pin)\b", re.I)
 _ASK = re.compile(r"\b(send|share|provide|enter|tell|give|confirm|type|reply with|email|submit|bata|batao|bhejo)\b", re.I)
 _NEG = re.compile(r"\b(never|not|no|don't|dont|won't|nahi|nahin|kabhi)\b|n't", re.I)

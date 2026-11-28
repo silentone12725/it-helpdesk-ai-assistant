@@ -42,17 +42,19 @@ _CUE_KIND = [
 
 _CONNECTOR = r"(?:\s*(?::|=|->|-)\s*|\s+(?:is|was|are|were|will\s+be|=)\s*[:=]?\s*|\s+)"
 
+# a quoted value is taken whole, so a passphrase with spaces ("summer rain 99") is not half-masked
+_VALUE = r"(?P<val>\"[^\"\n]{1,64}\"|'[^'\n]{1,64}'|[\"']?[^\s\"']\S*)"
+
 # cue + connector + value
 _CONTEXT_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?P<cue>" + _CUES + r")(?P<conn>" + _CONNECTOR + r")(?P<val>[\"']?[^\s\"']\S*)",
+    r"(?<![A-Za-z0-9])(?P<cue>" + _CUES + r")(?P<conn>" + _CONNECTOR + r")" + _VALUE,
     re.I,
 )
 
 # cue ... (is|was|:|=) value, with a few filler words in between ("password for my account is X")
 _FAR_RE = re.compile(
     r"(?<![A-Za-z0-9])(?P<cue>password|passcode|passwd|pwd|otp|token|pin)\b"
-    r"(?P<mid>[^.!?\n:=]{1,40}?(?:\bis\b|\bwas\b)\s*|[^.!?\n:=]{0,40}?[:=]\s*)"
-    r"(?P<val>[\"']?[^\s\"']\S*)",
+    r"(?P<mid>[^.!?\n:=]{1,40}?(?:\bis\b|\bwas\b)\s*|[^.!?\n:=]{0,40}?[:=]\s*)" + _VALUE,
     re.I,
 )
 
