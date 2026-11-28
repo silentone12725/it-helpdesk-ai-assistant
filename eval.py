@@ -33,7 +33,15 @@ logging.getLogger().setLevel(logging.DEBUG)
 
 from app import llm, store, tickets, pipeline, precheck  # noqa: E402
 
-REAL_LLM = bool(os.environ.get("LLM_API_KEY")) and not os.environ.get("LLM_DISABLED") == "1"
+def _llm_configured():
+    try:
+        llm._cfg()
+        return True
+    except llm.LLMUnavailable:
+        return False
+
+
+REAL_LLM = _llm_configured()  # true when .env / env provides a provider key
 ORIG_UNDERSTAND = llm.understand
 ORIG_COMPOSE = llm.compose
 
