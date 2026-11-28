@@ -1,0 +1,27 @@
+{
+  "users": {
+    "rahul.s": {
+      "name": "Rahul Sharma",
+      "department": "Finance",
+      "employee_id": "EMP10234",
+      "device": null,
+      "open_tickets": [
+        {"id": "INC-1042", "category": "Email > Outlook", "status": "Open"}
+      ]
+    },
+    "priya.k": {
+      "name": "Priya Kapoor",
+      "department": "Sales",
+      "employee_id": "EMP10458",
+      "device": "Windows",
+      "open_tickets": []
+    },
+    "agent.a": {
+      "name": "Asha Agent",
+      "department": "IT Service Desk",
+      "employee_id": "EMP90001",
+      "device": "Windows",
+      "open_tickets": []
+    }
+  }
+}

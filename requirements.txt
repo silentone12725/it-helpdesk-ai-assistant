@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+pyyaml
+rank_bm25
+openai
+httpx
+pytest
+python-dotenv

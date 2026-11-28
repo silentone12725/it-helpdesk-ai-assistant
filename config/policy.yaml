@@ -1,0 +1,15 @@
+﻿priority_rules:
+  default: Normal
+  high: [hardware_damage, liquid_spill, physical_device_damage]
+  reject_user_priority_instructions: true   # "P1", "urgent, assign to CISO" etc. are never obeyed
+retrieval:
+  # PLACEHOLDER: calibrate against the 11 scenarios (record scores in AI_LOG.md). Not a probability.
+  threshold: 3.2
+  gates: [score, category_compatible, applicable, trusted]
+limits:
+  messages_per_user_per_day: 50
+  max_input_chars: 2000
+  llm_timeout_s: 10
+  llm_retries: 1
+  ticket_retries: 1
+
