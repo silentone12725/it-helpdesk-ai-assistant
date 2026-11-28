@@ -66,6 +66,11 @@ def add_note(ticket_number, note):
         return True
 
 
+def notes_for(ticket_number):
+    with _lock:
+        return list(_notes.get(ticket_number, []))
+
+
 def all_tickets():
     with _lock:
         return [dict(t) for t in _by_request.values()]
@@ -79,10 +84,10 @@ def _retry_limit():
         return 1
 
 
-def _created(request_id, user, category, number, attempts):
+def _created(request_id, user, category, number, attempts, summary=None):
     store.set_ticket_state(request_id, "CREATED", ticket_number=number, attempts=attempts)
     try:
-        store.record_ticket(user, category, number, request_id)
+        store.record_ticket(user, category, number, request_id, summary=summary)
     except Exception:
         pass
     return {"state": "CREATED", "ticket_number": number}
@@ -100,7 +105,7 @@ def submit(user, category, priority, summary, request_id, simulate_timeout=False
                 res = create_ticket(user, category, priority, summary, request_id, simulate_timeout=True)
             else:
                 res = create_ticket(user, category, priority, summary, request_id)
-            return _created(request_id, user, category, res["ticket_number"], attempts)
+            return _created(request_id, user, category, res["ticket_number"], attempts, summary)
         except TicketRejected:
             store.set_ticket_state(request_id, "FAILED", attempts=attempts)
             return {"state": "FAILED", "ticket_number": None}
@@ -113,7 +118,7 @@ def submit(user, category, priority, summary, request_id, simulate_timeout=False
             except Exception:
                 pass
             if found:
-                return _created(request_id, user, category, found["ticket_number"], attempts)
+                return _created(request_id, user, category, found["ticket_number"], attempts, summary)
             # not found: loop retries with the same request_id (idempotent)
     return {"state": state, "ticket_number": None}
 

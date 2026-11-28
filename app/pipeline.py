@@ -190,6 +190,20 @@ def _process(user, message, force_degraded, fail_next_ticket, new_ticket=False):
         return _simple("Refused", "You have reached today's message limit. Please try again tomorrow or contact the IT helpdesk directly.",
                        "degraded" if force_degraded else "normal", ["rate_limited"])
 
+    # Primary path: the LLM agent decides (tool calling). Masking happens first, always.
+    agent_failed = False
+    if not force_degraded and not fail_next_ticket:
+        try:
+            from app import agent
+            masked0, kinds0 = mask_mod.mask(message)
+            mflags = [f"masked_{k}" if not str(k).startswith("masked") else str(k) for k in (kinds0 or [])]
+            directory0 = get_directory()
+            dept0 = (directory0.get("users", {}).get(user, {}) or {}).get("department", "")
+            return agent.run(user, masked0, mflags, dept0, get_categories(), directory0, get_kb(), new_ticket=new_ticket)
+        except Exception as e:  # AgentUnavailable or anything unexpected: deterministic fallback
+            log.warning("agent unavailable, using rules: %s", type(e).__name__)
+            agent_failed = True
+
     # "Not the same issue": the user wants a NEW ticket instead of the linked one. This only skips the
     # duplicate link; masking, injection checks and refusals all still run on the text that is used.
     force_new = bool(new_ticket)
@@ -269,6 +283,8 @@ def _process(user, message, force_degraded, fail_next_ticket, new_ticket=False):
         all_flags.append("injection")
     if mode == "degraded":
         all_flags.append("degraded")
+    if agent_failed:
+        all_flags.append("agent_fallback")
     uncounted = set()  # indexes of decisions excluded from conversation outcome (prompt-leak refusals)
 
     for i, part in enumerate(parts):

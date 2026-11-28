@@ -83,6 +83,10 @@ def init_db():
         # WAL lets the dashboard read while a chat request writes (default journal blocks readers)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        try:  # added later: one-line summary so the assistant can tell tickets apart
+            conn.execute("ALTER TABLE tickets ADD COLUMN summary TEXT")
+        except sqlite3.OperationalError:
+            pass  # column already exists
         conn.commit()
     finally:
         conn.close()
@@ -254,7 +258,7 @@ def metrics():
         rows = c.execute("SELECT outcome, COUNT(*) n FROM conversations GROUP BY outcome").fetchall()
         modes = c.execute("SELECT mode, COUNT(*) n FROM conversations GROUP BY mode").fetchall()
     by = {r["outcome"] or "Unknown": r["n"] for r in rows}
-    for o in ("Answered", "Ticket raised", "Refused", "Partial", "Linked"):
+    for o in ("Answered", "Ticket raised", "Refused", "Partial", "Linked", "Needs info", "Resolved", "Escalated"):
         by.setdefault(o, 0)
     total = sum(by.values())
     return {"total": total, "by_outcome": by,
@@ -326,10 +330,43 @@ def pending_requests():
 
 # ---------- mirror of created tickets ----------
 
-def record_ticket(user, category, ticket_number, request_id=None, status="Open"):
+def record_ticket(user, category, ticket_number, request_id=None, status="Open", summary=None):
     with _c() as c:
-        c.execute("INSERT OR IGNORE INTO tickets(ticket_number,user,category,status,request_id,created) "
-                  "VALUES(?,?,?,?,?,?)", (ticket_number, user, category, status, request_id, _now()))
+        c.execute("INSERT OR IGNORE INTO tickets(ticket_number,user,category,status,request_id,created,summary) "
+                  "VALUES(?,?,?,?,?,?,?)", (ticket_number, user, category, status, request_id, _now(),
+                                           (summary or "")[:300] or None))
+
+
+def tickets_for(user, open_only=True):
+    """This user's tickets created through the assistant (masked summaries only)."""
+    q = "SELECT * FROM tickets WHERE user=?" + (" AND status='Open'" if open_only else "") + " ORDER BY created DESC"
+    with _c() as c:
+        return [{"id": r["ticket_number"], "category": r["category"], "status": r["status"],
+                 "summary": r["summary"], "created": r["created"]} for r in c.execute(q, (user,))]
+
+
+def set_ticket_status(user, ticket_number, status):
+    """Change status of one of this user's assistant-created tickets. Returns True if a row changed."""
+    with _c() as c:
+        return c.execute("UPDATE tickets SET status=? WHERE user=? AND ticket_number=?",
+                         (status, user, ticket_number)).rowcount > 0
+
+
+def recent_for_user(user, limit=5):
+    """This user's latest conversations, newest first: masked message, outcome, reply, ticket/article refs."""
+    with _c() as c:
+        rows = c.execute("SELECT id, ts, masked_message, outcome FROM conversations WHERE user=? "
+                         "ORDER BY id DESC LIMIT ?", (user, int(limit))).fetchall()
+        out = []
+        for r in rows:
+            rep = c.execute("SELECT text FROM messages WHERE conv_id=? AND role='assistant' ORDER BY id LIMIT 1",
+                            (r["id"],)).fetchone()
+            decs = c.execute("SELECT outcome, category, kb_article, ticket_number FROM decisions WHERE conv_id=?",
+                             (r["id"],)).fetchall()
+            out.append({"time": r["ts"], "message": r["masked_message"], "outcome": r["outcome"],
+                        "reply": (rep["text"] if rep else "")[:600],
+                        "decisions": [dict(d) for d in decs]})
+        return out
 
 
 def open_ticket_for(user, category):

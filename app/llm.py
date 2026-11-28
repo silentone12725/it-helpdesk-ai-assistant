@@ -111,6 +111,34 @@ def _chat(kind, system, user):
         raise LLMUnavailable(type(e).__name__) from e
 
 
+def chat_tools(kind, messages, tools):
+    """One tool-calling turn. Returns {"content": str|None, "tool_calls": [{"id","name","arguments"}]}.
+    Raises LLMUnavailable on any provider/config failure, like _chat."""
+    key, base, model, provider = _cfg()
+    try:
+        from openai import OpenAI  # lazy
+    except Exception as e:
+        raise LLMUnavailable("openai package missing") from e
+    _record(kind, json.dumps(messages, ensure_ascii=False)[-8000:])
+    try:
+        ck = (OpenAI, key, base)
+        client = _clients.get(ck)
+        if client is None:
+            if len(_clients) > 8:
+                _clients.clear()
+            client = _clients[ck] = OpenAI(api_key=key, base_url=base, timeout=15.0, max_retries=1)
+        r = client.chat.completions.create(model=model, temperature=0, messages=messages, tools=tools,
+                                           tool_choice="auto", extra_body=_thinking_disabled_kwargs(provider))
+        m = r.choices[0].message
+        calls = [{"id": c.id, "name": c.function.name, "arguments": c.function.arguments or "{}"}
+                 for c in (m.tool_calls or [])]
+        return {"content": m.content, "tool_calls": calls}
+    except LLMUnavailable:
+        raise
+    except Exception as e:
+        raise LLMUnavailable(type(e).__name__) from e
+
+
 def understand(masked_message, department, categories):
     cats = list(categories or [])
     user = (f"Department: {department}\nAllowed categories: {json.dumps(cats)}\n"

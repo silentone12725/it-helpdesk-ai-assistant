@@ -48,6 +48,7 @@
   .badge { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; }
   .b-Answered { background:var(--ok-bg); color:var(--ok); } .b-Refused { background:var(--bad-bg); color:var(--bad); }
   .b-Linked { background:var(--info-bg); color:var(--info); } .b-Partial,.b-Ticket { background:var(--warn-bg); color:var(--warn); }
+  .b-Needs { background:var(--info-bg); color:var(--info); } .b-Resolved { background:var(--ok-bg); color:var(--ok); } .b-Escalated { background:var(--bad-bg); color:var(--bad); }
   .b-High { background:var(--bad-bg); color:var(--bad); } .b-neutral { background:var(--mute-bg); color:var(--mute); }
   .chip { display:inline-block; padding:0 7px; border-radius:6px; background:var(--mute-bg); color:var(--mute); font-size:11px; margin:1px 3px 1px 0; }
   .chip.alert { background:var(--warn-bg); color:var(--warn); }
@@ -166,20 +167,26 @@
     if (text !== undefined && text !== null) e.textContent = text;
     return e;
   }
-  var OUTCOMES = ["Answered", "Ticket raised", "Refused", "Partial", "Linked"];
+  var OUTCOMES = ["Answered", "Ticket raised", "Refused", "Partial", "Linked", "Needs info", "Resolved", "Escalated"];
   var HELP = {
     "Answered": "Answered from a trusted knowledge-base article",
     "Ticket raised": "A support ticket was created",
     "Refused": "Declined by policy (see reason)",
     "Partial": "Some parts answered, others declined or ticketed",
-    "Linked": "Matched to a ticket that was already open"
+    "Linked": "Matched to a ticket that was already open",
+    "Needs info": "The assistant asked the user a clarifying question",
+    "Resolved": "The user confirmed the issue is fixed",
+    "Escalated": "Handed over to a person on the IT team"
   };
   var FLAG_TEXT = {
     injection: "Instruction-injection attempt", injection_ignored: "Injected instructions ignored",
     degraded: "AI unavailable, rules only", duplicate: "Duplicate of open ticket", damage: "Physical damage",
     explicit_ticket: "User asked for a ticket", prompt_leak: "Prompt-leak attempt", rate_limited: "Rate limited",
     new_ticket_requested: "User said: not the same issue", followup_context: "Used previous message as context",
-    needs_detail: "Asked user for detail", other_account: "Other user's account", masked_password: "Password masked",
+    needs_detail: "Asked user for detail", agent: "Decided by AI agent", agent_fallback: "AI agent failed, rules used",
+    cancel_requested: "Cancel requested", escalated_by_agent: "AI unsure: sent to a person",
+    escalated_user_request: "User asked for a person", escalated_no_clarification: "No clear problem after 3 questions",
+    escalated_agent_failed: "AI failed repeatedly: sent to a person", article_text_added: "Article text added", unknown_ticket: "Ticket not found for user", other_account: "Other user's account", masked_password: "Password masked",
     input_too_long: "Input too long", denylist: "Out-of-scope topic (denylist)", credential_request: "Asks for credentials", curl: "Contains curl",
     sudo: "Contains sudo", powershell: "Contains PowerShell", external_email: "External email address",
     file_upload_request: "Asks for file upload"
@@ -215,14 +222,17 @@
   }
   function fmtTime(s) { try { return new Date(s).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return s; } }
   function badge(text, cls) { var b = el("span", "badge " + (cls || "b-" + String(text).split(" ")[0]), text); if (HELP[text]) b.title = HELP[text]; return b; }
-  function flagChip(f) { return el("span", "chip" + (ALERT_FLAGS.indexOf(f) >= 0 ? " alert" : ""), FLAG_TEXT[f] || f); }
+  function flagChip(f) {
+    var label = FLAG_TEXT[f] || (String(f).indexOf("tool:") === 0 ? "Used " + f.slice(5).replace(/_/g, " ") : f);
+    return el("span", "chip" + (ALERT_FLAGS.indexOf(f) >= 0 ? " alert" : ""), label);
+  }
   function allFlags(c) {
     var a = (c.flags || []).slice();
     (c.decisions || []).forEach(function (d) { (d.flags || []).forEach(function (f) { if (a.indexOf(f) < 0) a.push(f); }); });
     return a;
   }
   function needsAttention(c) {
-    return c.outcome === "Refused" || c.outcome === "Partial" || c.mode === "degraded" ||
+    return c.outcome === "Escalated" || c.outcome === "Refused" || c.outcome === "Partial" || c.mode === "degraded" ||
       allFlags(c).some(function (f) { return ALERT_FLAGS.indexOf(f) >= 0; });
   }
 
@@ -369,7 +379,7 @@
       s.value = cur || ""; w.appendChild(s); grid.appendChild(w); return s;
     }
     var sc = sel("Category", state.cats, d.category), sp = sel("Priority", ["Normal", "High"], d.priority),
-        so = sel("Outcome", ["Answered", "Ticket raised", "Refused", "Linked"], d.outcome);
+        so = sel("Outcome", ["Answered", "Ticket raised", "Refused", "Linked", "Needs info", "Resolved", "Escalated"], d.outcome);
     f.appendChild(grid);
     var rw = el("div", "reason"); rw.appendChild(el("label", null, "Reason for change (required, kept in the audit trail)"));
     var ri = el("input"); ri.type = "text"; ri.maxLength = 500; rw.appendChild(ri); f.appendChild(rw);

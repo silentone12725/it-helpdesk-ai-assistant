@@ -6,7 +6,7 @@
       "employee_id": "EMP10234",
       "device": null,
       "open_tickets": [
-        {"id": "INC-1042", "category": "Email > Outlook", "status": "Open"}
+        {"id": "INC-1042", "category": "Email > Outlook", "status": "Open", "summary": "Outlook desktop not syncing: new emails do not appear in the inbox"}
       ]
     },
     "priya.k": {

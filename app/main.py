@@ -16,7 +16,7 @@ from app import store, tickets
 
 ROOT = Path(__file__).resolve().parent.parent
 USER_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
-OUTCOMES = ("Answered", "Ticket raised", "Refused", "Partial", "Linked")
+OUTCOMES = ("Answered", "Ticket raised", "Refused", "Partial", "Linked", "Needs info", "Resolved", "Escalated")
 PRIORITIES = ("Normal", "High")
 
 

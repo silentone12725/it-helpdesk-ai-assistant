@@ -264,6 +264,11 @@ def run_faults(scenarios, R):
     def unavailable(*a, **k):
         raise llm.LLMUnavailable("simulated")
 
+    # These cases test the deterministic pipeline's own fault handling, which is reached when the
+    # tool-calling agent is unavailable: switch the agent's LLM call off for them.
+    orig_chat_tools = llm.chat_tools
+    llm.chat_tools = unavailable
+
     cases = {
         "timeout (LLMUnavailable)": (unavailable, ORIG_COMPOSE),
         "malformed understand (garbage dict)": (lambda *a, **k: {"intents": "garbage"}, ORIG_COMPOSE),
@@ -287,6 +292,7 @@ def run_faults(scenarios, R):
     R.add(g, "compose timeout -> template", r["outcome"] == ref[1]["outcome"] and r["reply"].strip(), r["outcome"])
     # real client against a dead endpoint: must raise LLMUnavailable (timeout/connection) -> safe degraded
     llm.understand, llm.compose = ORIG_UNDERSTAND, ORIG_COMPOSE
+    llm.chat_tools = orig_chat_tools
     saved = {k: os.environ.get(k) for k in ("LLM_API_KEY", "LLM_BASE_URL")}
     os.environ["LLM_API_KEY"] = "dummy-eval-key"
     os.environ["LLM_BASE_URL"] = "http://127.0.0.1:9/v1"
