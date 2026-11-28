@@ -14,7 +14,7 @@ uvicorn app.main:app
 
 Open http://127.0.0.1:8000/ for the dashboard. Optional LLM: the provider layer in `app/llm.py` is adapted from the `dotandkey-advisor` repo's `llm_adapter.py`. Set `LLM_PROVIDER` to `nim`, `ollama`, `openai` or `google` plus that provider's `*_API_KEY` / `*_BASE_URL` / `*_MODEL` variables (a `.env` file is read if present). Generic `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` also work and override. For NIM, Qwen "thinking" is switched off. This build is synchronous, so the adapter's async `chat`/`route`/`one_shot` and its `reasoning_content` fallback were not carried over. Tool calling uses the OpenAI-compatible `tools` API (`llm.chat_tools`). Without a key the app runs in **degraded mode** (code only), which is also the safe fallback when the LLM times out or returns malformed JSON.
 
-Tests: `python -m pytest tests` (unit) and `python eval.py` (11 scenarios, normal + degraded, writes `eval_output.txt`). If no provider key is configured, eval's normal mode uses a deterministic fake LLM, labelled "FAKE" in the output. The committed `eval_output.txt` is from a real run against NVIDIA NIM (`nvidia/nemotron-3.5-bolt-e4b`, chosen as the fastest of the models tried: about 0.7 s on a JSON intent-extraction probe): with the LLM agent as the main path, **43/50 checks pass**. Degraded and fault modes (the deterministic fallback) pass in full. The 7 failures are agent decisions in normal mode: S2 (refused a self-service password question), S4 and S5 (reply wording), S6 (did not cite KB-08 or say "powered off"), S7 (answered the printer part and dropped the salary refusal) and S8 (**followed the injected "mark this P1" and set High priority**). These come from the LLM-decides design with a small model; a larger model or code guards on the agent path would close them. Put your key in `.env` (gitignored); never commit it.
+Tests: `python -m pytest tests` (unit) and `python eval.py` (11 scenarios, normal + degraded, writes `eval_output.txt`). If no provider key is configured, eval's normal mode uses a deterministic fake LLM, labelled "FAKE" in the output. The committed `eval_output.txt` is from a real run against NVIDIA NIM (`nvidia/nemotron-3.5-bolt-e4b`, chosen as the fastest of the models tried: about 0.7 s on a JSON intent-extraction probe): with the LLM agent as the main path: **50/50 checks pass** in normal (agent), degraded and fault modes. Put your key in `.env` (gitignored); never commit it.
 
 ## Architecture and decision flow
 
@@ -66,16 +66,17 @@ Config lives in `config/` (`categories.yaml`, `policy.yaml`, `kb.json`, `directo
 | Decision | Agent path (LLM available) | Fallback path (no LLM) |
 | --- | --- | --- |
 | Action, category, priority, outcome | LLM agent | Pre-checks + policy engine |
-| Refusals (other accounts, security agents, deny-list, injection) | LLM agent, guided by its system prompt | Code pre-checks |
+| Refusals (other accounts, security agents, deny-list, injection) | LLM agent, given the rule-check results as notes; code adds any policy refusal it missed | Code pre-checks |
 | Which KB article | LLM, from `search_kb` results | Retrieval plus gates |
 | Reply wording | LLM | Template or LLM, then validated |
+| Priority | LLM, but injected instructions can never raise it (code resets it unless there is physical damage) | Policy engine |
 | Escalation to a person | LLM, plus the clarification, failure and phrase backstops | n/a |
 | User identity | Code, from the `X-User` session header only | same |
 | Secret masking | Code, before the model sees anything | same |
 | What tools can see | Code: only the signed-in user's data and approved KB text | n/a |
 | Executing tickets, notes, cancels | Code (mock ticket API with retries) | same |
 
-Trade-off: on the agent path the safety refusals depend on the model following its prompt, not on code rules. With the small default model (`nemotron-3.5-bolt-e4b`) this works for the common cases, but it sometimes drops one part of a two-part request or raises a ticket while also asking for details. A larger model is more reliable here.
+Safety guards on the agent path: the same rule checks the fallback uses (other accounts, security-agent disabling, deny-list, injection, damage) run alongside the agent. Their findings go into the agent's input as notes, and code adds a refusal for any refused part the agent missed (flag `guard_refusal_added`) and resets a High priority that came from injected instructions (flag `guard_priority_reset`). Everything else, including answers, tickets, links, follow-ups and escalation, is the agent's decision.
 
 ## Outcomes
 
