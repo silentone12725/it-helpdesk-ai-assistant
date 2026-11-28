@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IT Helpdesk Dashboard</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1b1f24; --mute:#667085; --line:#e4e7ec; --acc:#2457d6;
+          --ok:#1a7f4b; --warn:#b54708; --bad:#b42318; --info:#175cd3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151a; --card:#1b2028; --fg:#e8eaed; --mute:#98a2b3; --line:#2c333d; --acc:#6b93f5;
+            --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --info:#7cb2ff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,Segoe UI,sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 16px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  main { padding:16px; max-width:1400px; margin:auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:16px; }
+  select,input,textarea,button { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  button { cursor:pointer; background:var(--acc); color:#fff; border-color:var(--acc); }
+  button.sec { background:var(--card); color:var(--fg); border-color:var(--line); }
+  label { color:var(--mute); font-size:12px; }
+  .strip { display:flex; flex-wrap:wrap; gap:10px; }
+  .tile { flex:1 1 110px; border:1px solid var(--line); border-radius:8px; padding:8px 12px; background:var(--card); }
+  .tile b { display:block; font-size:22px; }
+  .tile span { color:var(--mute); font-size:12px; }
+  #chat { display:flex; gap:8px; } #chat textarea { flex:1; min-height:56px; resize:vertical; }
+  #reply { white-space:pre-wrap; margin-top:10px; padding:8px; border-left:3px solid var(--acc); background:var(--bg); display:none; }
+  table { width:100%; border-collapse:collapse; }
+  th,td { text-align:left; vertical-align:top; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-size:12px; font-weight:600; white-space:nowrap; }
+  .wrap { overflow-x:auto; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; border:1px solid currentColor; white-space:nowrap; }
+  .Answered { color:var(--ok); } .Refused { color:var(--bad); } .Linked { color:var(--info); }
+  .Partial { color:var(--warn); } .High { color:var(--bad); } .degraded { color:var(--warn); }
+  .Ticket { color:var(--warn); }
+  .flag { display:inline-block; margin:1px 2px 1px 0; padding:0 6px; border-radius:4px; background:var(--bg); border:1px solid var(--line); font-size:11px; }
+  .dec { padding:4px 0; border-bottom:1px dashed var(--line); } .dec:last-child { border:0; }
+  .mute { color:var(--mute); font-size:12px; }
+  details summary { cursor:pointer; color:var(--acc); }
+  .hist { font-size:12px; } .orig { color:var(--mute); }
+  #agentbox { display:none; } #agentbox.on { display:block; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+  .row > div { display:flex; flex-direction:column; gap:2px; }
+  #ovmsg { margin-left:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>IT Helpdesk AI Assistant</h1>
+  <div><label for="user">User</label><br><select id="user"></select></div>
+  <div><label><input type="checkbox" id="agent"> Agent mode</label></div>
+  <div class="mute" id="whoami"></div>
+</header>
+<main>
+  <div class="card"><div class="strip" id="metrics"></div></div>
+
+  <div class="card">
+    <div id="chat">
+      <textarea id="msg" placeholder="Describe your IT issue..." maxlength="4000"></textarea>
+      <button id="send">Send</button>
+    </div>
+    <div id="reply"></div>
+  </div>
+
+  <div class="card" id="agentbox">
+    <b>Agent override</b> <span class="mute">appends an event; the original AI decision is kept</span>
+    <div class="row" style="margin-top:8px">
+      <div><label>Decision ID</label><input id="ov_id" type="number" min="1" style="width:90px"></div>
+      <div><label>Category</label><select id="ov_cat"><option value="">(unchanged)</option></select></div>
+      <div><label>Priority</label><select id="ov_pri"><option value="">(unchanged)</option><option>Normal</option><option>High</option></select></div>
+      <div><label>Outcome</label><select id="ov_out"><option value="">(unchanged)</option><option>Answered</option><option>Ticket raised</option><option>Refused</option><option>Linked</option></select></div>
+      <div style="flex:1;min-width:200px"><label>Reason (required)</label><input id="ov_reason" maxlength="500"></div>
+      <button id="ov_go">Apply override</button><span id="ovmsg" class="mute"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <b>Conversations</b>
+      <div><label>Outcome</label>
+        <select id="filter"><option value="">All</option><option>Answered</option><option>Ticket raised</option><option>Refused</option><option>Partial</option><option>Linked</option></select></div>
+      <button class="sec" id="refresh">Refresh</button>
+    </div>
+    <div class="wrap"><table>
+      <thead><tr><th>Time</th><th>User</th><th>Masked message</th><th>Outcome</th><th>Decisions (category / priority / article or ticket / reason)</th><th>Mode</th><th>Flags</th><th>History</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <b>Flagged KB articles needing review</b>
+    <div class="wrap"><table>
+      <thead><tr><th>Article</th><th>Title</th><th>Status</th><th>Scanner flags</th></tr></thead>
+      <tbody id="kbrows"></tbody>
+    </table></div>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;   // textContent only: no HTML injection
+    return e;
+  }
+  function badge(text, cls) { return el("span", "badge " + (cls || String(text).split(" ")[0]), text); }
+  function headers(extra) {
+    var h = { "Content-Type": "application/json", "X-User": $("user").value || "rahul.s" };
+    if ($("agent").checked) h["X-Role"] = "agent";
+    for (var k in (extra || {})) h[k] = extra[k];
+    return h;
+  }
+  function api(path, opts) {
+    opts = opts || {};
+    opts.headers = headers(opts.headers);
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, data: j }; });
+    });
+  }
+  function fmtTime(s) { try { return new Date(s).toLocaleString(); } catch (e) { return s; } }
+
+  function loadUsers() {
+    return fetch("/api/users").then(function (r) { return r.json(); }).catch(function () { return []; })
+      .then(function (list) {
+        if (!list.length) list = [{ username: "rahul.s" }, { username: "priya.k" }, { username: "agent.a" }];
+        list.forEach(function (u) {
+          var o = el("option", null, u.username + (u.name ? " (" + u.name + ")" : ""));
+          o.value = u.username; $("user").appendChild(o);
+        });
+        $("user").value = "rahul.s";
+        who();
+      });
+  }
+  function loadCategories() {
+    fetch("/api/categories").then(function (r) { return r.json(); }).then(function (cs) {
+      (cs || []).forEach(function (c) { var o = el("option", null, c); o.value = c; $("ov_cat").appendChild(o); });
+    }).catch(function () {});
+  }
+  function who() {
+    $("whoami").textContent = "Acting as " + $("user").value + ($("agent").checked ? " [agent]" : "");
+    $("agentbox").className = $("agent").checked ? "on" : "";
+  }
+
+  function loadMetrics() {
+    api("/api/metrics").then(function (res) {
+      var m = res.data, box = $("metrics"); box.textContent = "";
+      if (!res.ok) return;
+      function tile(label, val) { var t = el("div", "tile"); t.appendChild(el("b", null, val)); t.appendChild(el("span", null, label)); box.appendChild(t); }
+      tile("Total", m.total);
+      ["Answered", "Ticket raised", "Refused", "Partial", "Linked"].forEach(function (o) { tile(o, (m.by_outcome || {})[o] || 0); });
+      tile("Deflection rate", (m.deflection_rate * 100).toFixed(0) + "%");
+      tile("Degraded", (m.by_mode || {}).degraded || 0);
+    });
+  }
+
+  function decisionBlock(d) {
+    var b = el("div", "dec");
+    var top = el("div");
+    top.appendChild(el("span", "mute", "#" + d.id + " "));
+    top.appendChild(badge(d.outcome || "?"));
+    top.appendChild(document.createTextNode(" " + (d.category || "") + " / "));
+    top.appendChild(el("span", d.priority === "High" ? "High" : "", d.priority || ""));
+    if (d.overridden) top.appendChild(el("span", "flag", "overridden"));
+    b.appendChild(top);
+    var ref = [];
+    if (d.kb_article) ref.push("Article " + d.kb_article);
+    if (d.ticket_number) ref.push("Ticket " + d.ticket_number);
+    if (ref.length) b.appendChild(el("div", null, ref.join(", ")));
+    if (d.intent_text) b.appendChild(el("div", "mute", "Intent: " + d.intent_text));
+    if (d.reason) b.appendChild(el("div", "mute", "Reason: " + d.reason));
+    (d.flags || []).forEach(function (f) { b.appendChild(el("span", "flag", f)); });
+    return b;
+  }
+
+  function historyCell(c) {
+    var det = el("details"); var n = 0;
+    var body = el("div", "hist");
+    c.decisions.forEach(function (d) {
+      var o = d.original || {};
+      var line = el("div", "orig");
+      line.textContent = "Decision #" + d.id + " original AI (" + (o.source || "AI") + "): " + o.outcome + ", " + o.category + ", " + o.priority;
+      body.appendChild(line); n++;
+      (d.events || []).forEach(function (e) {
+        var ch = Object.keys(e.changes || {}).map(function (k) { return k + " -> " + e.changes[k]; }).join(", ");
+        body.appendChild(el("div", null, fmtTime(e.ts) + " " + e.actor + ": " + ch + " (" + (e.reason || "") + ")"));
+        n++;
+      });
+    });
+    det.appendChild(el("summary", null, n + " entr" + (n === 1 ? "y" : "ies")));
+    det.appendChild(body);
+    return det;
+  }
+
+  function loadConversations() {
+    var f = $("filter").value;
+    api("/api/conversations" + (f ? "?outcome=" + encodeURIComponent(f) : "")).then(function (res) {
+      var tb = $("rows"); tb.textContent = "";
+      if (!res.ok) return;
+      res.data.forEach(function (c) {
+        var tr = el("tr");
+        tr.appendChild(el("td", null, fmtTime(c.time)));
+        tr.appendChild(el("td", null, c.user));
+        tr.appendChild(el("td", null, c.masked_message));
+        var o = el("td"); o.appendChild(badge(c.outcome || "?")); tr.appendChild(o);
+        var d = el("td"); c.decisions.forEach(function (x) { d.appendChild(decisionBlock(x)); }); tr.appendChild(d);
+        var m = el("td"); m.appendChild(c.mode === "degraded" ? badge("degraded", "degraded") : document.createTextNode(c.mode || "normal")); tr.appendChild(m);
+        var fl = el("td");
+        var all = (c.flags || []).slice();
+        c.decisions.forEach(function (x) { (x.flags || []).forEach(function (f2) { if (all.indexOf(f2) < 0) all.push(f2); }); });
+        all.forEach(function (x) { fl.appendChild(el("span", "flag", x)); }); tr.appendChild(fl);
+        var h = el("td"); h.appendChild(historyCell(c)); tr.appendChild(h);
+        tb.appendChild(tr);
+      });
+    });
+  }
+
+  function loadKb() {
+    api("/api/kb").then(function (res) {
+      var tb = $("kbrows"); tb.textContent = "";
+      if (!res.ok) return;
+      var flagged = res.data.filter(function (k) { return (k.flags && k.flags.length) || (k.status !== "trusted"); });
+      if (!flagged.length) { var tr0 = el("tr"); var td0 = el("td", "mute", "None"); td0.colSpan = 4; tr0.appendChild(td0); tb.appendChild(tr0); }
+      flagged.forEach(function (k) {
+        var tr = el("tr");
+        tr.appendChild(el("td", null, k.id));
+        tr.appendChild(el("td", null, k.title || ""));
+        tr.appendChild(el("td", null, k.status));
+        var f = el("td"); (k.flags || []).forEach(function (x) { f.appendChild(el("span", "flag", x)); }); tr.appendChild(f);
+        tb.appendChild(tr);
+      });
+    });
+  }
+
+  function refreshAll() { loadMetrics(); loadConversations(); loadKb(); }
+
+  $("send").onclick = function () {
+    var text = $("msg").value;
+    if (!text.trim()) return;
+    $("send").disabled = true;
+    api("/api/chat", { method: "POST", body: JSON.stringify({ message: text }) }).then(function (res) {
+      var r = $("reply"); r.style.display = "block";
+      r.textContent = res.ok ? (res.data.reply || "(no reply)") : (res.data.error || "Request failed.");
+      if (res.ok) $("msg").value = "";
+      $("send").disabled = false; refreshAll();
+    }).catch(function () { $("reply").style.display = "block"; $("reply").textContent = "Network error."; $("send").disabled = false; });
+  };
+  $("ov_go").onclick = function () {
+    var body = { decision_id: parseInt($("ov_id").value, 10), reason: $("ov_reason").value };
+    if ($("ov_cat").value) body.category = $("ov_cat").value;
+    if ($("ov_pri").value) body.priority = $("ov_pri").value;
+    if ($("ov_out").value) body.outcome = $("ov_out").value;
+    api("/api/override", { method: "POST", body: JSON.stringify(body) }).then(function (res) {
+      $("ovmsg").textContent = res.ok ? "Override recorded." : (res.data.error || "Failed.");
+      if (res.ok) { $("ov_reason").value = ""; refreshAll(); }
+    });
+  };
+  $("user").onchange = who; $("agent").onchange = who;
+  $("filter").onchange = loadConversations; $("refresh").onclick = refreshAll;
+
+  loadUsers().then(function () { loadCategories(); refreshAll(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+"""SQLite persistence. Only masked text is ever written here."""
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+
+def _db_path():
+    return os.environ.get("HELPDESK_DB", "helpdesk.db")
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _today():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def get_conn():
+    conn = sqlite3.connect(_db_path(), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+@contextmanager
+def _c():
+    conn = get_conn()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS conversations(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user TEXT, mode TEXT,
+  masked_message TEXT, flags TEXT, outcome TEXT);
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id INTEGER, ts TEXT, role TEXT, text TEXT,
+  FOREIGN KEY(conv_id) REFERENCES conversations(id));
+CREATE TABLE IF NOT EXISTS decisions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conv_id INTEGER, ts TEXT, intent_text TEXT,
+  category TEXT, priority TEXT, outcome TEXT, kb_article TEXT, ticket_number TEXT,
+  reason TEXT, flags TEXT, source TEXT,
+  FOREIGN KEY(conv_id) REFERENCES conversations(id));
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, decision_id INTEGER, ts TEXT, actor TEXT,
+  changes TEXT, reason TEXT,
+  FOREIGN KEY(decision_id) REFERENCES decisions(id));
+CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+  BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+  BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
+CREATE TABLE IF NOT EXISTS ticket_ops(
+  request_id TEXT PRIMARY KEY, user TEXT, state TEXT, ticket_number TEXT,
+  attempts INTEGER DEFAULT 0, created TEXT, updated TEXT);
+CREATE TABLE IF NOT EXISTS kb_status(
+  id TEXT PRIMARY KEY, status TEXT, flags TEXT, excerpt TEXT);
+CREATE TABLE IF NOT EXISTS usage(
+  user TEXT, day TEXT, count INTEGER DEFAULT 0, PRIMARY KEY(user, day));
+CREATE TABLE IF NOT EXISTS tickets(
+  ticket_number TEXT PRIMARY KEY, user TEXT, category TEXT, status TEXT,
+  request_id TEXT, created TEXT);
+"""
+
+
+def init_db():
+    conn = get_conn()
+    try:
+        conn.executescript(SCHEMA)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _j(v):
+    return json.dumps(v if v is not None else [], ensure_ascii=False)
+
+
+def _unj(s, default):
+    try:
+        return json.loads(s) if s else default
+    except Exception:
+        return default
+
+
+# ---------- conversations / messages / decisions / events ----------
+
+def create_conversation(user, mode, masked_message, flags, outcome=None):
+    with _c() as c:
+        cur = c.execute(
+            "INSERT INTO conversations(ts,user,mode,masked_message,flags,outcome) VALUES(?,?,?,?,?,?)",
+            (_now(), user, mode, masked_message, _j(flags), outcome))
+        return cur.lastrowid
+
+
+def add_message(conv_id, role, masked_text):
+    with _c() as c:
+        c.execute("INSERT INTO messages(conv_id,ts,role,text) VALUES(?,?,?,?)",
+                  (conv_id, _now(), role, masked_text))
+
+
+def add_decision(conv_id, d):
+    with _c() as c:
+        cur = c.execute(
+            "INSERT INTO decisions(conv_id,ts,intent_text,category,priority,outcome,kb_article,"
+            "ticket_number,reason,flags,source) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (conv_id, _now(), d.get("intent_text"), d.get("category"), d.get("priority"),
+             d.get("outcome"), d.get("kb_article"), d.get("ticket_number"), d.get("reason"),
+             _j(d.get("flags")), d.get("source", "AI")))
+        return cur.lastrowid
+
+
+def set_conversation_outcome(conv_id, outcome):
+    with _c() as c:
+        c.execute("UPDATE conversations SET outcome=? WHERE id=?", (outcome, conv_id))
+
+
+def add_event(decision_id, actor, changes, reason):
+    with _c() as c:
+        cur = c.execute("INSERT INTO events(decision_id,ts,actor,changes,reason) VALUES(?,?,?,?,?)",
+                        (decision_id, _now(), actor, json.dumps(changes or {}), reason))
+        return cur.lastrowid
+
+
+def _decision_row(r):
+    return {"id": r["id"], "conv_id": r["conv_id"], "ts": r["ts"], "intent_text": r["intent_text"],
+            "category": r["category"], "priority": r["priority"], "outcome": r["outcome"],
+            "kb_article": r["kb_article"], "ticket_number": r["ticket_number"],
+            "reason": r["reason"], "flags": _unj(r["flags"], []), "source": r["source"]}
+
+
+def _events_for(c, decision_id):
+    rows = c.execute("SELECT * FROM events WHERE decision_id=? ORDER BY id", (decision_id,)).fetchall()
+    return [{"id": e["id"], "ts": e["ts"], "actor": e["actor"],
+             "changes": _unj(e["changes"], {}), "reason": e["reason"]} for e in rows]
+
+
+def _apply(original, events):
+    cur = dict(original)
+    for e in events:
+        for k, v in e["changes"].items():
+            if k in ("category", "priority", "outcome", "kb_article", "ticket_number"):
+                cur[k] = v
+    return cur
+
+
+def current_view(decision_id):
+    """Original decision with every event applied in order (latest wins)."""
+    with _c() as c:
+        r = c.execute("SELECT * FROM decisions WHERE id=?", (decision_id,)).fetchone()
+        if not r:
+            return None
+        original = _decision_row(r)
+        events = _events_for(c, decision_id)
+    view = _apply(original, events)
+    view["original"] = original
+    view["events"] = events
+    view["overridden"] = bool(events)
+    return view
+
+
+def list_conversations(outcome=None, limit=200):
+    with _c() as c:
+        if outcome:
+            rows = c.execute("SELECT * FROM conversations WHERE outcome=? ORDER BY id DESC LIMIT ?",
+                             (outcome, limit)).fetchall()
+        else:
+            rows = c.execute("SELECT * FROM conversations ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        out = []
+        for r in rows:
+            decisions = []
+            for dr in c.execute("SELECT * FROM decisions WHERE conv_id=? ORDER BY id", (r["id"],)).fetchall():
+                original = _decision_row(dr)
+                events = _events_for(c, original["id"])
+                cur = _apply(original, events)
+                cur["original"] = original
+                cur["events"] = events
+                cur["overridden"] = bool(events)
+                decisions.append(cur)
+            out.append({"id": r["id"], "time": r["ts"], "user": r["user"], "mode": r["mode"],
+                        "masked_message": r["masked_message"], "flags": _unj(r["flags"], []),
+                        "outcome": r["outcome"], "decisions": decisions,
+                        "events": [e for d in decisions for e in d["events"]]})
+        return out
+
+
+def metrics():
+    with _c() as c:
+        rows = c.execute("SELECT outcome, COUNT(*) n FROM conversations GROUP BY outcome").fetchall()
+        modes = c.execute("SELECT mode, COUNT(*) n FROM conversations GROUP BY mode").fetchall()
+    by = {r["outcome"] or "Unknown": r["n"] for r in rows}
+    for o in ("Answered", "Ticket raised", "Refused", "Partial", "Linked"):
+        by.setdefault(o, 0)
+    total = sum(by.values())
+    return {"total": total, "by_outcome": by,
+            "by_mode": {r["mode"]: r["n"] for r in modes},
+            "deflection_rate": round(by["Answered"] / total, 4) if total else 0.0}
+
+
+# ---------- usage ----------
+
+def incr_usage(user):
+    with _c() as c:
+        c.execute("INSERT INTO usage(user,day,count) VALUES(?,?,1) "
+                  "ON CONFLICT(user,day) DO UPDATE SET count=count+1", (user, _today()))
+        return c.execute("SELECT count FROM usage WHERE user=? AND day=?", (user, _today())).fetchone()[0]
+
+
+def get_usage(user):
+    with _c() as c:
+        r = c.execute("SELECT count FROM usage WHERE user=? AND day=?", (user, _today())).fetchone()
+        return r[0] if r else 0
+
+
+# ---------- kb status ----------
+
+def upsert_kb_status(id, status, flags, excerpt):
+    with _c() as c:
+        c.execute("INSERT INTO kb_status(id,status,flags,excerpt) VALUES(?,?,?,?) "
+                  "ON CONFLICT(id) DO UPDATE SET status=excluded.status, flags=excluded.flags, "
+                  "excerpt=excluded.excerpt", (id, status, _j(flags), excerpt))
+
+
+def list_kb_status():
+    with _c() as c:
+        rows = c.execute("SELECT * FROM kb_status ORDER BY id").fetchall()
+    return [{"id": r["id"], "status": r["status"], "flags": _unj(r["flags"], []),
+             "excerpt": r["excerpt"]} for r in rows]
+
+
+# ---------- ticket_ops ----------
+
+def new_request(request_id, user):
+    with _c() as c:
+        c.execute("INSERT OR IGNORE INTO ticket_ops(request_id,user,state,ticket_number,attempts,created,updated) "
+                  "VALUES(?,?,?,?,?,?,?)", (request_id, user, "PENDING", None, 0, _now(), _now()))
+
+
+def set_ticket_state(request_id, state, ticket_number=None, attempts=None):
+    with _c() as c:
+        c.execute("UPDATE ticket_ops SET state=?, ticket_number=COALESCE(?,ticket_number), "
+                  "attempts=COALESCE(?,attempts), updated=? WHERE request_id=?",
+                  (state, ticket_number, attempts, _now(), request_id))
+
+
+def _req(r):
+    return {k: r[k] for k in r.keys()}
+
+
+def get_request(request_id):
+    with _c() as c:
+        r = c.execute("SELECT * FROM ticket_ops WHERE request_id=?", (request_id,)).fetchone()
+        return _req(r) if r else None
+
+
+def pending_requests():
+    with _c() as c:
+        rows = c.execute("SELECT * FROM ticket_ops WHERE state IN ('PENDING','UNKNOWN') ORDER BY created").fetchall()
+        return [_req(r) for r in rows]
+
+
+# ---------- mirror of created tickets ----------
+
+def record_ticket(user, category, ticket_number, request_id=None, status="Open"):
+    with _c() as c:
+        c.execute("INSERT OR IGNORE INTO tickets(ticket_number,user,category,status,request_id,created) "
+                  "VALUES(?,?,?,?,?,?)", (ticket_number, user, category, status, request_id, _now()))
+
+
+def open_ticket_for(user, category):
+    with _c() as c:
+        r = c.execute("SELECT * FROM tickets WHERE user=? AND category=? AND status='Open' ORDER BY created LIMIT 1",
+                      (user, category)).fetchone()
+        if not r:
+            return None
+        return {"id": r["ticket_number"], "category": r["category"], "status": r["status"]}
+
+
+def reset_tickets():
+    with _c() as c:
+        c.execute("DELETE FROM tickets")
