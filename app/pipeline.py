@@ -161,20 +161,21 @@ def _user_lock(user):
         return lk
 
 
-def process(user: str, message: str, force_degraded: bool = False, fail_next_ticket: bool = False) -> dict:
+def process(user: str, message: str, force_degraded: bool = False, fail_next_ticket: bool = False,
+            new_ticket: bool = False) -> dict:
     """One user's messages are processed one at a time. The duplicate check and ticket creation
     are check-then-act, so two concurrent requests from the same user could otherwise both see
     "no open ticket" and each create one. (In-process only: several workers would need a DB lock.)"""
     mode = "degraded" if force_degraded else "normal"
     try:
         with _user_lock(user):
-            return _process(user, message, force_degraded, fail_next_ticket)
+            return _process(user, message, force_degraded, fail_next_ticket, new_ticket)
     except Exception as e:  # never log bodies
         log.error("pipeline error: %s", type(e).__name__)
         return _simple("Refused", GENERIC_ERROR, mode, ["error"])
 
 
-def _process(user, message, force_degraded, fail_next_ticket):
+def _process(user, message, force_degraded, fail_next_ticket, new_ticket=False):
     pol = get_policy()
     limits = pol.get("limits", {}) or {}
     max_chars = int(limits.get("max_input_chars", 2000))
@@ -189,6 +190,27 @@ def _process(user, message, force_degraded, fail_next_ticket):
         return _simple("Refused", "You have reached today's message limit. Please try again tomorrow or contact the IT helpdesk directly.",
                        "degraded" if force_degraded else "normal", ["rate_limited"])
 
+    # "Not the same issue": the user wants a NEW ticket instead of the linked one. This only skips the
+    # duplicate link; masking, injection checks and refusals all still run on the text that is used.
+    force_new = bool(new_ticket)
+    extra_flags = []
+    if force_new:
+        extra_flags.append("new_ticket_requested")
+    if precheck.is_different_issue(message):
+        force_new = True
+        extra_flags.append("new_ticket_requested")
+        rest = precheck.strip_different_issue(message)
+        if len(rest.split()) >= 3:
+            message = rest                      # the user described the new issue themselves
+        else:
+            prev = store.last_conversation(user)  # same user only; stored text is already masked
+            if prev and prev.get("outcome") == "Linked" and prev.get("masked_message"):
+                message = prev["masked_message"]
+                extra_flags.append("followup_context")
+            else:
+                return _simple("Refused", "Sure. Please describe the new issue in a sentence or two so I can raise a ticket with the right details.",
+                               "degraded" if force_degraded else "normal", ["needs_detail"])
+
     directory = get_directory()
     dept = (directory.get("users", {}).get(user, {}) or {}).get("department", "")
     categories = get_categories()
@@ -197,7 +219,7 @@ def _process(user, message, force_degraded, fail_next_ticket):
 
     # 1. mask (before anything else)
     masked, kinds = mask_mod.mask(message)
-    msg_flags = [f"masked_{k}" if not str(k).startswith("masked") else str(k) for k in (kinds or [])]
+    msg_flags = [f"masked_{k}" if not str(k).startswith("masked") else str(k) for k in (kinds or [])] + extra_flags
     msg_pre = precheck.check_message(masked, user, directory)
     parts = precheck.split_intents(masked) or [masked]
 
@@ -251,6 +273,8 @@ def _process(user, message, force_degraded, fail_next_ticket):
 
     for i, part in enumerate(parts):
         pre = precheck.check_intent(part, user, directory)
+        if force_new:
+            pre["explicit_ticket"] = True
         language = llm_lang if llm_ok and llm_lang else ("hinglish" if (pre.get("hinglish") or msg_pre.get("hinglish")) else "en")
         if pre.get("hinglish") or msg_pre.get("hinglish"):
             language = "hinglish" if language == "en" else language
@@ -275,7 +299,7 @@ def _process(user, message, force_degraded, fail_next_ticket):
         if pre.get("damage"):
             prov_cat = "Hardware > Damage"
         duplicate = None
-        if not pre.get("refuse"):
+        if not pre.get("refuse") and not force_new:
             duplicate = _find_duplicate(user, prov_cat, directory)
 
         # retrieval

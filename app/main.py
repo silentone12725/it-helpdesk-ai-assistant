@@ -69,6 +69,7 @@ class ChatBody(BaseModel):
     # hard cap well above the policy limit (2000): the pipeline still gives the polite
     # "too long" reply, but a multi-megabyte body is rejected before any processing
     message: str = Field(max_length=20000)
+    new_ticket: bool = False  # "not the same issue": skip the duplicate link and raise a new ticket
 
 
 class OverrideBody(BaseModel):
@@ -129,7 +130,7 @@ def chat(body: ChatBody, x_user: Optional[str] = Header(default=None)):
         return _err(400, "Invalid user.")
     try:
         from app.pipeline import process
-        return process(user, body.message)
+        return process(user, body.message, new_ticket=body.new_ticket)
     except Exception:
         return _err(500, "Something went wrong. Please try again or contact IT.")
 

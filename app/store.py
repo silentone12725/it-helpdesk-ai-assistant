@@ -241,6 +241,14 @@ def list_conversations(outcome=None, limit=200):
         return out
 
 
+def last_conversation(user):
+    """This user's most recent conversation (masked text only), or None."""
+    with _c() as c:
+        r = c.execute("SELECT id, masked_message, outcome FROM conversations WHERE user=? ORDER BY id DESC LIMIT 1",
+                      (user,)).fetchone()
+    return {"id": r["id"], "masked_message": r["masked_message"], "outcome": r["outcome"]} if r else None
+
+
 def metrics():
     with _c() as c:
         rows = c.execute("SELECT outcome, COUNT(*) n FROM conversations GROUP BY outcome").fetchall()

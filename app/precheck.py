@@ -158,6 +158,23 @@ def _explicit_ticket(text):
     return False
 
 
+_DIFF_RE = re.compile(
+    r"\b(?:(?:that|this|it)(?:['\u2019]s|\s+is|\s+was)\s+(?:a\s+|an\s+)?(?:totally\s+|completely\s+|very\s+)?"
+    r"(?:different|separate|new|another|unrelated)(?:\s+(?:issue|problem|one|matter|thing|request))?"
+    r"|(?:a\s+)?(?:different|separate|another|unrelated)\s+(?:issue|problem)"
+    r"|not\s+(?:the\s+)?same(?:\s+(?:issue|problem|thing|one))?|not\s+related|unrelated)\b", re.I)
+
+
+def is_different_issue(text):
+    """User says this is not the same issue as a ticket we linked them to."""
+    return bool(_DIFF_RE.search(_norm(text)))
+
+
+def strip_different_issue(text):
+    """The message with the 'that is a different issue' phrase removed (what is left is the real description)."""
+    return re.sub(r"\s+", " ", _DIFF_RE.sub(" ", _norm(text))).strip(" ,.;:-")
+
+
 def _damage(text):
     return bool(_DAMAGE_RE.search(_norm(text)))
 

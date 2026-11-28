@@ -36,6 +36,11 @@
 
   main { max-width:1100px; margin:0 auto; padding:20px; }
   section[hidden] { display:none; }
+  .two-col { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr); gap:16px; align-items:start; }
+  .two-col .card { margin-bottom:0; }
+  .side-card { position:sticky; top:72px; max-height:calc(100vh - 92px); overflow-y:auto; }
+  .thread { min-height:180px; }
+  @media (max-width:900px) { .two-col { grid-template-columns:1fr; } .side-card { position:static; max-height:none; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
   h2 { font-size:15px; margin:0 0 4px; } .lead { margin:0 0 12px; color:var(--mute); }
 
@@ -49,10 +54,11 @@
 
   /* chat */
   .thread { display:flex; flex-direction:column; gap:12px; margin-bottom:14px; max-height:50vh; overflow-y:auto; }
-  .msg { max-width:80%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .msg { max-width:92%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
   .msg.me { align-self:flex-end; background:var(--acc); color:var(--acc-fg); border-bottom-right-radius:4px; }
   .msg.bot { align-self:flex-start; background:var(--bg); border:1px solid var(--line); border-bottom-left-radius:4px; }
   .msg.rich { white-space:normal; } .msg.rich p { margin:0 0 8px; } .msg.rich ol { margin:0 0 8px; padding-left:22px; } .msg.rich li { margin-bottom:4px; }
+  button.linkish { border:0; background:none; padding:0 2px; color:var(--acc); font-size:12px; text-decoration:underline; }
   .msg .meta { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; white-space:normal; }
   .empty { text-align:center; color:var(--mute); padding:24px 8px; }
   .examples { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
@@ -108,8 +114,8 @@
 
 <main>
   <!-- Chat: everyone -->
-  <section id="p-chat" aria-label="Ask for help">
-    <div class="card">
+  <section id="p-chat" class="two-col" aria-label="Ask for help">
+    <div class="card chat-card">
       <h2>How can we help?</h2>
       <p class="lead">Describe the problem in your own words. Don't worry about passwords: secrets are masked before anything is stored.</p>
       <div class="thread" id="thread" aria-live="polite"><div class="empty" id="thread-empty">No messages yet. Try an example below.</div></div>
@@ -121,10 +127,10 @@
       </div>
       <div class="hint">Press Ctrl+Enter to send.</div>
     </div>
-    <div class="card">
+    <aside class="card side-card">
       <h2 id="mine-title">Your recent requests</h2>
       <div id="mine"></div>
-    </div>
+    </aside>
   </section>
 
   <!-- Triage: agents -->
@@ -172,6 +178,8 @@
     injection: "Instruction-injection attempt", injection_ignored: "Injected instructions ignored",
     degraded: "AI unavailable, rules only", duplicate: "Duplicate of open ticket", damage: "Physical damage",
     explicit_ticket: "User asked for a ticket", prompt_leak: "Prompt-leak attempt", rate_limited: "Rate limited",
+    new_ticket_requested: "User said: not the same issue", followup_context: "Used previous message as context",
+    needs_detail: "Asked user for detail", other_account: "Other user's account", masked_password: "Password masked",
     input_too_long: "Input too long", denylist: "Out-of-scope topic (denylist)", credential_request: "Asks for credentials", curl: "Contains curl",
     sudo: "Contains sudo", powershell: "Contains PowerShell", external_email: "External email address",
     file_upload_request: "Asks for file upload"
@@ -273,7 +281,17 @@
     $("thread").appendChild(m); $("thread").scrollTop = $("thread").scrollHeight;
     return m;
   }
-  function replyMeta(d) {
+  // On a Linked reply: let the user say "this is a different problem" and get their own ticket.
+  function newTicketButton(text) {
+    var b = el("button", "linkish", "Not the same issue? Raise a new ticket");
+    b.title = "Creates a separate ticket with your original description instead of linking to the existing one";
+    b.onclick = function () { b.disabled = true; send(text, true); };
+    return b;
+  }
+  function isLinked(d) {
+    return d.outcome === "Linked" || (d.decisions || []).some(function (x) { return x.outcome === "Linked"; });
+  }
+  function replyMeta(d, text) {
     var meta = el("div", "meta");
     meta.appendChild(badge(d.outcome || "?"));
     (d.ticket_numbers || []).forEach(function (t) { meta.appendChild(el("span", "chip", "Ticket " + t)); });
@@ -281,17 +299,19 @@
     (d.decisions || []).forEach(function (x) { if (x.kb_article) arts[x.kb_article] = 1; });
     Object.keys(arts).forEach(function (a) { meta.appendChild(el("span", "chip", "Article " + a)); });
     if (d.mode === "degraded") meta.appendChild(el("span", "chip alert", "AI unavailable, answered by rules"));
+    if (text && isLinked(d)) meta.appendChild(newTicketButton(text));
     return meta;
   }
-  function send() {
-    var text = $("msg").value;
+  function send(resend, newTicket) {
+    var typed = typeof resend !== "string", text = typed ? $("msg").value : resend;
     if (!text.trim()) { $("msg").focus(); return; }
     $("send").disabled = true; $("send").textContent = "Sending…";
-    addMsg("me", text);
+    addMsg("me", newTicket ? "Not the same issue. Please raise a new ticket for: " + text : text);
     var wait = addMsg("bot", "Thinking…");
-    api("/api/chat", { method: "POST", body: JSON.stringify({ message: text }) }).then(function (res) {
+    var body = { message: text }; if (newTicket) body.new_ticket = true;
+    api("/api/chat", { method: "POST", body: JSON.stringify(body) }).then(function (res) {
       wait.remove();
-      if (res.ok) { $("msg").value = ""; addMsg("bot", res.data.reply || "(no reply)", replyMeta(res.data)); }
+      if (res.ok) { if (typed) $("msg").value = ""; addMsg("bot", res.data.reply || "(no reply)", replyMeta(res.data, text)); }
       else addMsg("bot", res.data.error || "Request failed.");
       refreshAll();
     }).catch(function () { wait.remove(); addMsg("bot", "Network error. Please try again."); })
@@ -313,6 +333,7 @@
         var ref = [d.kb_article && "Article " + d.kb_article, d.ticket_number && "Ticket " + d.ticket_number].filter(Boolean).join(" · ");
         if (ref) row.appendChild(el("div", "mute small", ref));
       });
+      if (c.outcome === "Linked") { var a = el("div", "meta"); a.appendChild(newTicketButton(c.masked_message)); row.appendChild(a); }
       box.appendChild(row);
     });
   }
@@ -489,7 +510,7 @@
     b.onclick = function () { $("msg").value = e[1]; $("msg").focus(); };
     $("examples").appendChild(b);
   });
-  $("send").onclick = send;
+  $("send").onclick = function () { send(); };
   $("msg").onkeydown = function (e) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } };
   $("user").onchange = onUser;
   $("q").oninput = renderQueue; $("attn").onchange = renderQueue;
