@@ -2,6 +2,8 @@
 
 A FastAPI + SQLite helpdesk assistant where **the LLM only proposes and code decides**. Every refusal, answer and ticket is explained and auditable on a dashboard.
 
+![Dashboard](docs/dashboard.png)
+
 ## Run (3 commands)
 
 ```
@@ -12,7 +14,7 @@ uvicorn app.main:app
 
 Open http://127.0.0.1:8000/ for the dashboard. Optional LLM: the provider layer in `app/llm.py` is adapted from the `dotandkey-advisor` repo's `llm_adapter.py`. Set `LLM_PROVIDER` to `nim`, `ollama`, `openai` or `google` plus that provider's `*_API_KEY` / `*_BASE_URL` / `*_MODEL` variables (a `.env` file is read if present). Generic `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` also work and override. For NIM, Qwen "thinking" is switched off. This build is synchronous, so the adapter's async `chat`/`route`/`one_shot` and its `reasoning_content` fallback were not carried over; the model has no tools here. Without a key the app runs in **degraded mode** (code only), which is also the safe fallback when the LLM times out or returns malformed JSON.
 
-Tests: `python -m pytest tests` (unit) and `python eval.py` (11 scenarios, normal + degraded, writes `eval_output.txt`). Without `LLM_API_KEY`, eval's normal mode uses a deterministic fake LLM, labelled "FAKE" in the output.
+Tests: `python -m pytest tests` (unit) and `python eval.py` (11 scenarios, normal + degraded, writes `eval_output.txt`). If no provider key is configured, eval's normal mode uses a deterministic fake LLM, labelled "FAKE" in the output. The committed `eval_output.txt` is from a real run against NVIDIA NIM (`nvidia/nemotron-3.5-bolt-e4b`, chosen as the fastest of the models tried: about 0.7 s on a JSON intent-extraction probe): 50/50 checks pass in normal, degraded and fault modes. Put your key in `.env` (gitignored); never commit it.
 
 ## Architecture and decision flow
 
@@ -76,5 +78,5 @@ A request record is persisted (PENDING) before the ticket API is called. A timeo
 - Duplicate detection is category-based and can miss rephrased issues.
 - A repeat damage report raises a second High ticket rather than linking, because damage is checked before duplicates.
 - The mock ticket API is in memory, so after a restart PENDING/UNKNOWN records cannot be resolved against it. Production would use client idempotency keys and an outbox.
-- The normal-mode eval has been run only with a fake LLM, not a real model.
+- The real-model eval ran once with a small, fast model at temperature 0; other models and runs may vary, so "uncertain -> ticket" results are acceptable where a scenario allows.
 - The per-user cap limits messages per day; no cost accounting.

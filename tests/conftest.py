@@ -13,7 +13,10 @@ def fresh_env(tmp_path, monkeypatch):
     db = tmp_path / "test_helpdesk.db"
     monkeypatch.setenv("HELPDESK_DB", str(db))
     monkeypatch.setenv("LLM_DISABLED", "1")
-    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    # isolate from a developer's .env (loaded by app.llm at import)
+    for _v in ("LLM_API_KEY", "LLM_PROVIDER", "LLM_BASE_URL", "LLM_MODEL", "NIM_API_KEY",
+               "OPENAI_API_KEY", "GOOGLE_API_KEY", "OLLAMA_BASE_URL"):
+        monkeypatch.delenv(_v, raising=False)
     from app import store, tickets
     store.init_db()
     tickets.reset()
