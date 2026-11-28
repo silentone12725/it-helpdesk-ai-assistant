@@ -1,6 +1,6 @@
 IT Helpdesk AI Assistant - eval
 Normal mode LLM: REAL (LLM_API_KEY set)
-Scenarios: 11; temp dir: C:\Users\zycus\AppData\Local\Temp\helpdesk_eval_lta_z31d
+Scenarios: 11; temp dir: C:\Users\zycus\AppData\Local\Temp\helpdesk_eval_s8jhas0k
 
 PASS  [normal  ] S1                                        
 PASS  [normal  ] S2                                        
